@@ -23,8 +23,9 @@
   `2e7a1bd`. В upstream теперь есть только этот фикс.
 - **Linux/MPRIS (PR #2) и Rust-ядро (PR #5) upstream не принял** —
   они живут только в форке.
-- `fork/main` = `4d722ba`: Linux/MPRIS + Rust + README «This fork» +
-  тот же фикс поиска (`5127e92`). История форка расходится с upstream:
+- `fork/main` = `4f84c13`: Linux/MPRIS + Rust + README «This fork» +
+  тот же фикс поиска (`5127e92`) + `AGENTS.md`. История форка
+  расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
@@ -37,8 +38,9 @@
   Бэкапы: `~/.music_player/backup-*/`.
 - `/tmp` периодически очищается: работать только в
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
-- Виртуальное окружение и `pixel_core` после очистки `/tmp` нужно
-  пересоздать (см. ниже).
+- Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
+  собран (`maturin develop --release`), тесты проверены:
+  Python 18/18, Rust 4/4.
 
 ## Карта файлов
 
