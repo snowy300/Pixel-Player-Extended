@@ -126,9 +126,23 @@ class WaveVisualsTest(unittest.TestCase):
             "wave_amplitude": "abc", "wave_length": 5,
         })
         self.assertEqual(w._wave, {
-            "wave_speed": 100, "wave_width": 2,
-            "wave_amplitude": 9, "wave_length": 40,
+            "wave_speed": 150, "wave_width": 1,
+            "wave_amplitude": 9, "wave_length": 24,
         })
+
+    def test_extended_wave_ranges_allow_large_slow_wave(self):
+        """Расширенные диапазоны: крупная волна, толстый штрих, медленная фаза."""
+        w = self._make_wave()
+        w.set_wave_settings({
+            "wave_speed": 1, "wave_width": 14,
+            "wave_amplitude": 32, "wave_length": 640,
+        })
+        self.assertAlmostEqual(w._phase_step, 0.001)
+        self.assertEqual(w._pen_width, 14.0)
+        self.assertEqual(w._amp_target, 32.0)
+        self.assertEqual(w._wavelength, 640.0)
+        # Высота виджета растёт под амплитуду — волна не обрезается.
+        self.assertGreaterEqual(w.minimumHeight(), 64)
 
 
 @unittest.skipUnless(HAVE_QT, "не установлен PySide6")
@@ -212,7 +226,7 @@ class AccentButtonsTest(unittest.TestCase):
 
         # отступ в ряду управления (ищем layout с кнопкой shuffle)
         ctrl = None
-        root = pp.layout()
+        root = pp.control_surface.layout()
         for i in range(root.count()):
             lay = root.itemAt(i).layout()
             if lay is not None and lay.indexOf(pp.shuffle_btn) != -1:
@@ -231,6 +245,43 @@ class AccentButtonsTest(unittest.TestCase):
 
         self.assertIn("border-radius: 20px", rule("#FabPlay"))
         self.assertIn("border-radius: 20px", rule("#AccentFab"))
+
+    def test_player_panel_compact_and_md3_surfaces(self):
+        """Центральная колонка узкая, элементы собраны в MD3-контейнеры."""
+        from theme import COLORS, build_qss
+        pp = self.win.player_panel
+        self.assertLessEqual(pp.maximumWidth(), 480)
+        self.assertGreaterEqual(pp.maximumWidth(), 380)
+        self.assertEqual(pp.media_surface.objectName(), "MediaSurface")
+        self.assertEqual(pp.progress_surface.objectName(), "ProgressSurface")
+        self.assertEqual(pp.control_surface.objectName(), "ControlSurface")
+
+        qss = build_qss()
+
+        def rule(selector):
+            start = qss.index(selector + " {")
+            return qss[start:qss.index("}", start)]
+
+        self.assertIn(COLORS["surface_container_high"], rule("#MediaSurface"))
+        self.assertIn(COLORS["surface_container"], rule("#ProgressSurface"))
+        self.assertIn(COLORS["surface_container"], rule("#ControlSurface"))
+        self.assertIn("background: transparent", rule("#WaveProgress"))
+
+    def test_large_wave_does_not_overlap_time_labels(self):
+        """Высокая волна расширяет контейнер, а не наезжает на время."""
+        self.win.resize(1180, 860)
+        self.win.show()
+        self.app.processEvents()
+        pp = self.win.player_panel
+        pp.set_wave_settings({
+            "wave_speed": 1, "wave_width": 14,
+            "wave_amplitude": 32, "wave_length": 640,
+        })
+        self.app.processEvents()
+        self.assertGreaterEqual(pp.progress.height(), 78)
+        self.assertGreater(pp.progress_surface.height(), pp.progress.height())
+        self.assertGreater(pp.cur_time.y(), pp.progress.geometry().bottom())
+        self.assertGreater(pp.total_time.y(), pp.progress.geometry().bottom())
 
     def test_drawer_checkbox_applies_immediately(self):
         """Галочка в настройках переключает стиль сразу, без «Готово»."""
@@ -343,12 +394,31 @@ class WaveConfigAndVersionTest(unittest.TestCase):
                 "wave_speed": "150", "wave_width": 0,
                 "wave_amplitude": None, "wave_length": -20,
             }),
-            {"wave_speed": 100, "wave_width": 2,
-             "wave_amplitude": 9, "wave_length": 40},
+            {"wave_speed": 150, "wave_width": 1,
+             "wave_amplitude": 9, "wave_length": 24},
         )
         self.assertAlmostEqual(phase_step_for_speed(0), 0.0)
+        self.assertAlmostEqual(phase_step_for_speed(1), 0.001)
         self.assertAlmostEqual(phase_step_for_speed(30), 0.03)
         self.assertAlmostEqual(phase_step_for_speed(100), 0.1)
+        self.assertAlmostEqual(phase_step_for_speed(150), 0.15)
+
+    def test_wave_ranges_extended_with_stable_defaults(self):
+        """Диапазоны расширены, а дефолты 1.1.0 не изменились (совместимость)."""
+        from wave_config import WAVE_DEFAULTS, WAVE_RANGES, WAVE_STEPS
+        self.assertEqual(WAVE_DEFAULTS, {
+            "wave_speed": 30, "wave_width": 4,
+            "wave_amplitude": 9, "wave_length": 96,
+        })
+        self.assertGreaterEqual(WAVE_RANGES["wave_length"][1], 640)
+        self.assertLessEqual(WAVE_RANGES["wave_length"][0], 40)
+        self.assertGreaterEqual(WAVE_RANGES["wave_amplitude"][1], 32)
+        self.assertGreaterEqual(WAVE_RANGES["wave_width"][1], 16)
+        self.assertGreaterEqual(WAVE_RANGES["wave_speed"][1], 150)
+        self.assertEqual(WAVE_STEPS["wave_speed"], 1)
+        self.assertEqual(WAVE_STEPS["wave_width"], 1)
+        self.assertEqual(WAVE_STEPS["wave_amplitude"], 1)
+        self.assertLessEqual(WAVE_STEPS["wave_length"], 8)
 
     def test_version_format_and_readme(self):
         import re

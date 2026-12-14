@@ -49,8 +49,9 @@ class WaveProgress(QWidget):
         self._amp_target = float(self._wave["wave_amplitude"])
         self._amp = 0.0        # текущая амплитуда (анимируется плавно)
 
-        # 38 px минимум: полная амплитуда 16 px помещается без обрезки.
-        self.setMinimumHeight(38)
+        # Волна рисуется прямо на поверхности прогресс-контейнера.
+        self.setObjectName("WaveProgress")
+        self._apply_wave_height()
 
         self._timer = QTimer(self)
         self._timer.setInterval(33)  # ~30 fps
@@ -92,9 +93,20 @@ class WaveProgress(QWidget):
         # Амплитуду ставим сразу, чтобы изменение было видно и на паузе
         # (когда таймер анимации остановлен).
         self._amp = self._amp_target
+        self._apply_wave_height()
         if (self._playing or self._loading) and self._phase_step > 0.0:
             self._ensure_timer()
         self.update()
+
+    def _apply_wave_height(self):
+        """Высота под текущую амплитуду: без пустот при малой волне.
+
+        Максимальная амплитуда 32 px даёт размах 64 px — виджет растёт
+        до ~78 px, поэтому крупная волна не обрезается контейнером.
+        Высота фиксируется: QVBoxLayout иначе ориентируется на sizeHint
+        и может наложить подписи времени на высокую волну.
+        """
+        self.setFixedHeight(max(38, int(self._amp_target * 2 + 14)))
 
     def wave_settings(self):
         """Текущие параметры волны (для тестов/панели настроек)."""

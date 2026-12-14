@@ -192,6 +192,10 @@ class CoverLabel(QLabel):
 class PlayerPanel(QFrame):
     """Левая часть: обложка, управление, волна-прогресс, что играет, автор, громкость."""
 
+    # Компактная центральная колонка: ~39 % ширины окна 1180 px,
+    # чтобы волна не растягивалась на весь экран.
+    PLAYER_WIDTH = 460
+
     # Геометрия группы управления: все кнопки одного размера (ориентир —
     # «следующий трек»), Play лишь слегка крупнее; отступ плотный.
     CTRL_SIZE = 56
@@ -200,7 +204,8 @@ class PlayerPanel(QFrame):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setObjectName("Card")
+        self.setObjectName("PlayerPanel")
+        self.setFixedWidth(self.PLAYER_WIDTH)
         # Акцентная заливка кнопок управления — опция из настроек.
         # До применения настройки кнопки выглядят стандартно.
         self._accent_buttons = False
@@ -209,41 +214,50 @@ class PlayerPanel(QFrame):
 
     def _build_ui(self):
         vbox = QVBoxLayout(self)
-        # одинаковые отступы со всех сторон
-        vbox.setContentsMargins(32, 32, 32, 32)
-        # одинаковые расстояния между ВСЕМИ элементами
+        vbox.setContentsMargins(0, 0, 0, 0)
         vbox.setSpacing(12)
-        vbox.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Колонка центрируется по вертикали; внутри секций пустот нет.
+        vbox.addStretch(1)
 
-        # --- Обложка (побольше, скруглённые края) ---
+        # --- MD3 surfaceContainerHigh: обложка + метаданные ---
+        media = QFrame()
+        media.setObjectName("MediaSurface")
+        mv = QVBoxLayout(media)
+        mv.setContentsMargins(20, 20, 20, 20)
+        mv.setSpacing(8)
+
         self.cover_lbl = CoverLabel(360)
         self.cover_lbl.set_source(placeholder(400))
-        vbox.addWidget(self.cover_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
-        vbox.addStretch(1)   # место делится поровну между ВСЕМИ элементами
+        mv.addWidget(self.cover_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        # --- Под ней: название и автор ---
         self.title_lbl = QLabel("Ничего не играет")
         self.title_lbl.setObjectName("TitleLabel")
         self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_lbl.setWordWrap(True)
         self.title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        vbox.addWidget(self.title_lbl)
-        vbox.addStretch(1)
+        mv.addWidget(self.title_lbl)
 
         self.artist_lbl = QLabel("—")
         self.artist_lbl.setObjectName("ArtistLabel")
         self.artist_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.artist_lbl.setWordWrap(True)
-        vbox.addWidget(self.artist_lbl)
-        vbox.addStretch(1)
+        mv.addWidget(self.artist_lbl)
+        self.media_surface = media
+        vbox.addWidget(media)
 
-        # --- Дальше ползунок прогресса (волна) ---
+        # --- MD3 surfaceContainer: волна + время ---
+        progress_box = QFrame()
+        progress_box.setObjectName("ProgressSurface")
+        pv = QVBoxLayout(progress_box)
+        pv.setContentsMargins(18, 14, 18, 14)
+        pv.setSpacing(6)
+
         self.progress = WaveProgress()
         self.progress.setToolTip("Перемотка: кликните или потяните мышкой")
-        vbox.addWidget(self.progress)
-        vbox.addStretch(1)
+        pv.addWidget(self.progress)
 
         time_row = QHBoxLayout()
+        time_row.setContentsMargins(2, 0, 2, 0)
         self.cur_time = QLabel("0:00")
         self.cur_time.setObjectName("SecondaryLabel")
         self.total_time = QLabel("0:00")
@@ -251,10 +265,17 @@ class PlayerPanel(QFrame):
         time_row.addWidget(self.cur_time)
         time_row.addStretch(1)
         time_row.addWidget(self.total_time)
-        vbox.addLayout(time_row)
-        vbox.addStretch(1)
+        pv.addLayout(time_row)
+        self.progress_surface = progress_box
+        vbox.addWidget(progress_box)
 
-        # --- И только потом кнопки управления ---
+        # --- MD3 surfaceContainer: кнопки управления + громкость ---
+        controls = QFrame()
+        controls.setObjectName("ControlSurface")
+        cv = QVBoxLayout(controls)
+        cv.setContentsMargins(16, 14, 16, 14)
+        cv.setSpacing(10)
+
         ctrl = QHBoxLayout()
         ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ctrl.setSpacing(self.CTRL_SPACING)
@@ -295,16 +316,15 @@ class PlayerPanel(QFrame):
         ctrl.addWidget(self.play_btn)
         ctrl.addWidget(self.next_btn)
         ctrl.addWidget(self.repeat_btn)
-        vbox.addLayout(ctrl)
+        cv.addLayout(ctrl)
 
-        # --- В самом низу по центру: громкость ---
-        vbox.addStretch(1)
+        # --- Внизу по центру: громкость ---
         vol = QHBoxLayout()
-        vol.setSpacing(12)
+        vol.setSpacing(10)
         vol.addStretch(1)
         self.vol_btn = QPushButton()
         self.vol_btn.setObjectName("BareButton")
-        self.vol_btn.setFixedSize(40, 40)
+        self.vol_btn.setFixedSize(42, 42)
         self.vol_btn.setIcon(icon_speaker(COLORS["text_secondary"], 20))
         self.vol_btn.setIconSize(QSize(20, 20))
         self.vol_btn.setToolTip("Выключить звук")
@@ -313,15 +333,21 @@ class PlayerPanel(QFrame):
         self.vol_slider = QSlider(Qt.Orientation.Horizontal)
         self.vol_slider.setRange(0, 100)
         self.vol_slider.setValue(70)
-        self.vol_slider.setFixedWidth(240)
+        self.vol_slider.setFixedWidth(220)
         self.vol_slider.setToolTip("Громкость")
         vol.addWidget(self.vol_slider)
         self.vol_val = QLabel("70")
         self.vol_val.setObjectName("SecondaryLabel")
-        self.vol_val.setFixedWidth(28)
+        self.vol_val.setFixedWidth(30)
         vol.addWidget(self.vol_val)
         vol.addStretch(1)
-        vbox.addLayout(vol)
+        cv.addLayout(vol)
+        self.control_surface = controls
+        vbox.addWidget(controls)
+
+        vbox.addStretch(1)
+        # Высота прогресс-контейнера следует за амплитудой волны.
+        self._sync_progress_height()
 
     def _ctrl_btn(self, sp):
         b = QPushButton()
@@ -372,6 +398,19 @@ class PlayerPanel(QFrame):
     def set_wave_settings(self, values):
         """Передать параметры MD3-волны прогресс-бару (мгновенно)."""
         self.progress.set_wave_settings(values)
+        self._sync_progress_height()
+
+    def _sync_progress_height(self):
+        """Подогнать высоту прогресс-контейнера под текущую амплитуду.
+
+        Волна фиксирует свою высоту, но QVBoxLayout во вложенном QFrame
+        не пересчитывает родителя автоматически. Без синхронизации
+        подписи времени наезжают на высокую волну.
+        """
+        lay = self.progress_surface.layout()
+        lay.invalidate()
+        lay.activate()
+        self.progress_surface.setFixedHeight(lay.sizeHint().height())
 
     def _refresh_ctrl_style(self):
         """Единая точка перекраски кнопок управления.
@@ -614,7 +653,11 @@ class MainWindow(QMainWindow):
         self.side_panel = SidePanel(cover_size=self.cover_size)
         self.side_panel.setFixedWidth(self.side_width)
 
-        body.addWidget(self.player_panel, 1)
+        # Центральная колонка фиксированной компактной ширины, по центру
+        # свободной области; список треков остаётся справа.
+        body.addStretch(1)
+        body.addWidget(self.player_panel, 0)
+        body.addStretch(1)
         body.addWidget(self.side_panel, 0)
         outer.addLayout(body, 1)
 

@@ -10,6 +10,10 @@ COLORS = {
     "bg": "#0E0F13",              # общий фон (один цвет)
     "surface": "#191A21",         # панели / карточки / меню (другой цвет)
     "surface_variant": "#21232C",
+    # MD3-контейнеры: чуть светлее поверхности, чтобы секции плеера
+    # читались как отдельные уровни, но не спорили с акцентом темы.
+    "surface_container": "#1E2029",
+    "surface_container_high": "#252832",
     "outline": "#2C2E38",
     "primary": "#8AB4F8",
     "on_primary": "#062E6F",
@@ -167,6 +171,29 @@ QLabel {{ background: transparent; }}
     border-radius: 18px;
 }}
 #TopBar {{ border-radius: 14px; }}
+
+/* ---------- Центральная колонка плеера: MD3-контейнеры ----------
+   Внешняя панель прозрачна, а обложка/метаданные, волна и управление
+   собраны в три самостоятельные поверхности с едиными радиусами. */
+#PlayerPanel {{ background: transparent; border: none; }}
+#MediaSurface {{
+    background: {c['surface_container_high']};
+    border: 1px solid {c['outline']};
+    border-radius: 24px;
+}}
+#ProgressSurface {{
+    background: {c['surface_container']};
+    border: 1px solid {c['outline']};
+    border-radius: 20px;
+}}
+#ControlSurface {{
+    background: {c['surface_container']};
+    border: 1px solid {c['outline']};
+    border-radius: 20px;
+}}
+/* Волна рисуется на поверхности контейнера, без собственного тёмного фона. */
+#WaveProgress {{ background: transparent; }}
+
 #DrawerPanel {{ background: {c['surface']}; border: none; border-left: 1px solid {c['outline']}; }}
 /* Прокручиваемая часть настроек — без собственного фона, чтобы не
    выделялась полосой на фоне панели. */
@@ -174,8 +201,8 @@ QLabel {{ background: transparent; }}
 #Scrim {{ background: rgba(8, 9, 12, 150); }}
 
 /* ---------- Labels ---------- */
-#TitleLabel {{ color: {c['text']}; font-size: 30px; font-weight: 700; }}
-#ArtistLabel {{ color: {c['text_secondary']}; font-size: 20px; font-weight: 500; }}
+#TitleLabel {{ color: {c['text']}; font-size: 32px; font-weight: 700; }}
+#ArtistLabel {{ color: {c['text_secondary']}; font-size: 21px; font-weight: 500; }}
 #HeadingLabel {{ color: {c['text']}; font-size: 17px; font-weight: 700; }}
 #SecondaryLabel {{ color: {c['text_secondary']}; font-size: 13px; }}
 #BrandLabel {{ color: {c['text']}; font-size: 17px; font-weight: 700; letter-spacing: 1px; }}

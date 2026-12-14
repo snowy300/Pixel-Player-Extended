@@ -16,7 +16,7 @@
 - Стек: Python 3 + PySide6 (Qt6), mutagen, dbus-fast; опциональное
   Rust-ядро `pixel_core` (PyO3/maturin); сборка PyInstaller onefile.
 
-## Текущее состояние (2026-12-14)
+## Текущее состояние (2026-12-15)
 
 - **PR #7 (фикс поиска) смержен владельцем** `dably-kek`
   2026-12-10: `upstream/main` = `970d0e6` (merge), сам фикс —
@@ -26,17 +26,21 @@
 - `fork/main`: Linux/MPRIS + Rust + README «This fork» + тот же фикс
   поиска (`5127e92`) + `AGENTS.md` + визуальные доработки (волна MD3,
   акцентные кнопки, плотная группа управления) + раздел настроек
-  «Волна» и версия `1.1.0` (`version.py`).
+  «Волна» + компактная MD3-колонка плеера (460 px, три контейнера
+  `surfaceContainer` / `surfaceContainerHigh`) + расширенные диапазоны
+  волны + версия `1.2.0` (`version.py`).
   История форка расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
 - Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile, ~102 МБ,
-  версия 1.1.0, собран 2026-12-14 23:28, Rust-ядро внутри; md5
-  `0c6d7cb134a7f3348ce658105854f0d0`),
+  версия 1.2.0, собран 2026-12-15 00:05, Rust-ядро внутри; md5
+  `5332879a6bbef17cffad779dc30fc9e8`),
   `~/.local/share/applications/pixelplayer.desktop` (Exec с абсолютным
   путём), иконка в
   `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
+  Кэш `~/.cache/wofi-drun` содержит одну запись
+  `~/.local/share/applications/pixelplayer.desktop`.
 - Библиотека пользователя: `~/.music_player/` — **4 трека**, md5
   `library.json` = `b8b8ece9ccd92d072597d63bccdde5da`. Не терять.
   Бэкапы: `~/.music_player/backup-*/`.
@@ -44,8 +48,9 @@
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
 - Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
   собран (`maturin develop --release`), тесты проверены:
-  Python 32/32 (GUI/конфиг-тесты визуальных доработок, волны, версии и
-  ярлыка), Rust 4/4. Версия проекта — `version.py` (`1.1.0`).
+  Python 36/36 (GUI/конфиг-тесты визуальных доработок, MD3-контейнеров,
+  волны, версии и ярлыка), Rust 4/4. Версия проекта — `version.py`
+  (`1.2.0`).
 
 ## Карта файлов
 
@@ -96,8 +101,8 @@ PIXEL_CORE_REQUIRE=1 QT_QPA_PLATFORM=offscreen \
 cd rust && PATH="$HOME/.cargo/bin:$PATH" cargo test --release
 ```
 
-Ожидается: Python **32/32 OK** (5 MPRIS + 8 Rust core + 2 facade +
-3 search + 14 UI visual/config; у MPRIS-тестов в логе бывает безобидный
+Ожидается: Python **36/36 OK** (5 MPRIS + 8 Rust core + 2 facade +
+3 search + 18 UI visual/config; у MPRIS-тестов в логе бывает безобидный
 `OSError: Bad file descriptor`), Rust **4/4 OK**. С `PIXEL_CORE_REQUIRE=1`
 отсутствие `pixel_core` — ошибка, а не skip.
 
@@ -209,6 +214,14 @@ md5sum "$HOME/.music_player/library.json"
   автоматически, если расширение установлено в том же venv; проверять
   `strace` или `pyi-archive_viewer`. На Linux имя бинарника —
   `pixelplayer` (lowercase), чтобы совпадало с `.desktop`/WM_CLASS.
+- **MD3-колонка**: `PlayerPanel.PLAYER_WIDTH = 460`; не делать ширину
+  растягивающейся на всю область — волна растянется на весь экран.
+  Обложка/метаданные, волна и управление — три отдельных QFrame
+  (`#MediaSurface`, `#ProgressSurface`, `#ControlSurface`).
+- **Высокая волна**: `WaveProgress` задаёт фиксированную высоту от
+  амплитуды, а `PlayerPanel._sync_progress_height` подгоняет высоту
+  прогресс-контейнера; без этого QVBoxLayout ориентируется на старый
+  sizeHint и подписи времени наезжают на волну.
 - **MPRIS через `dbus-fast`**, а не `QtDBus`: PySide6 не маршалит
   `a{sv}`.
 

@@ -1,6 +1,6 @@
 # Pixel Player
 
-**Version 1.1.0**
+**Version 1.2.0**
 
 A desktop music player for Windows and Linux, written in Python with PySide6
 and distributed as a single executable (no Python installation needed for end
@@ -20,10 +20,15 @@ It keeps the upstream Windows player and adds:
   `PIXEL_SC_BACKEND=python` to force it.
 - **Separate search per mode** — a SoundCloud query no longer leaks into the
   library filter when switching tabs.
-- **MD3 player visuals** — smooth squiggly wave progress bar, optional
-  accent-filled control buttons, compact rounded button row.
+- **MD3 player visuals** — a compact 460 px player column arranged as three
+  Material 3 surfaces (`surfaceContainer` / `surfaceContainerHigh`) for
+  artwork and metadata, the wave progress bar, and controls with volume;
+  shared 20/24 px radii, tighter spacing, smooth squiggly wave, optional
+  accent-filled control buttons and a compact rounded button row.
 - **Live wave tuning** — a "Волна" section in settings adjusts wave speed,
-  stroke width, amplitude and wavelength in real time; values persist in
+  stroke width, amplitude and wavelength in real time; the extended ranges
+  allow a large, slow, smooth sine (up to 800 px wavelength, 32 px
+  amplitude, 16 px stroke, 150 % speed, 1 % steps). Values persist in
   `settings.json` and reset to defaults with one button.
 - Tested on Arch Linux with Hyprland/Wayland; the Windows path is unchanged.
 
@@ -50,12 +55,18 @@ Branch: `main` (Linux support + Rust core + fixes + MD3 visuals).
 Open **Настройки → Волна** to tune the progress bar in real time. Changes are
 applied immediately and written to `~/.music_player/settings.json`:
 
-| Option | Range | Default |
-|---|---|---|
-| Animation speed | 0–100 % | 30 % |
-| Line width | 2–8 px | 4 px |
-| Wave amplitude | 0–16 px | 9 px |
-| Wavelength | 40–200 px | 96 px |
+| Option | Range | Step | Default |
+|---|---|---|---|
+| Animation speed | 0–150 % | 1 % | 30 % |
+| Line width | 1–16 px | 1 px | 4 px |
+| Wave amplitude | 0–32 px | 1 px | 9 px |
+| Wavelength | 24–800 px | 8 px | 96 px |
+
+The extended ranges make it possible to get a large, calm sine wave: a long
+wavelength (up to 800 px) reduces the number of oscillations, high amplitude
+grows the wave container instead of clipping the curve, and 1 % speed steps
+allow a very slow phase drift. Defaults are unchanged, so settings written by
+1.1.0 remain valid and compatible.
 
 **Сбросить волну** returns all four options to their defaults. The same
 values are read on startup; invalid or missing values fall back safely.
