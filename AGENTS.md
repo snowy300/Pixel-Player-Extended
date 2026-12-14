@@ -6,7 +6,8 @@
 ## Что это
 
 - Upstream: `dably-kek/Desktop-Pixel-Player`
-- Форк: `snowy300/Desktop-Pixel-Player`
+- Форк: `snowy300/Pixel-Player-Extended` (бывший
+  `snowy300/Desktop-Pixel-Player`, GitHub редиректит старый URL)
 - Локальный клон: `~/Projects/Desktop-Pixel-Player`
   (`origin` = форк, `upstream` = dably-kek)
 - Журнал и план: `~/Документы/pixel-player/PROGRESS.md`,
@@ -198,7 +199,7 @@ md5sum "$HOME/.music_player/library.json"
 
 ## Полезные ссылки
 
-- Форк: https://github.com/snowy300/Desktop-Pixel-Player
+- Форк: https://github.com/snowy300/Pixel-Player-Extended
 - Upstream: https://github.com/dably-kek/Desktop-Pixel-Player
 - PR #7 (merged): https://github.com/dably-kek/Desktop-Pixel-Player/pull/7
 - PR #2 (Linux/MPRIS, closed): https://github.com/dably-kek/Desktop-Pixel-Player/pull/2

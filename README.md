@@ -6,7 +6,7 @@ users).
 
 ## This fork
 
-This is [snowy300](https://github.com/snowy300/Desktop-Pixel-Player)'s fork.
+This is [snowy300](https://github.com/snowy300/Pixel-Player-Extended)'s fork.
 It keeps the upstream Windows player and adds:
 
 - **Linux support** — MPRIS2 (`playerctl`, GNOME/KDE "now playing", media
