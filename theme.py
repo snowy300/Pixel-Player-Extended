@@ -208,6 +208,31 @@ QPushButton {{
 #FabPlay:hover {{ background: transparent; }}
 #FabPlay:pressed {{ background: transparent; }}
 
+/* ---------- Акцентный стиль кнопок управления (опция в настройках) ----------
+   Заливка основным акцентом темы, иконка — контрастным on_primary
+   (тёмный на светлой заливке, как в мобильном MD3-плеере).
+   Иконки перекрашиваются в main.py, здесь — только фон/рамка. */
+#AccentButton {{
+    background: {c['primary']}; border: none; border-radius: 18px; padding: 0;
+}}
+#AccentButton:hover {{ background: {c['primary_hover']}; }}
+#AccentButton:pressed {{ background: {c['primary_pressed']}; }}
+
+/* Активное состояние (shuffle/repeat) отличаем тонкой контрастной рамкой */
+#AccentButtonActive {{
+    background: {c['primary']}; border: 2px solid {c['on_primary']};
+    border-radius: 18px; padding: 0;
+}}
+#AccentButtonActive:hover {{ background: {c['primary_hover']}; }}
+#AccentButtonActive:pressed {{ background: {c['primary_pressed']}; }}
+
+/* Большая кнопка play/pause — круглая, радиус = половина 72 px */
+#AccentFab {{
+    background: {c['primary']}; border: none; border-radius: 36px; padding: 0;
+}}
+#AccentFab:hover {{ background: {c['primary_hover']}; }}
+#AccentFab:pressed {{ background: {c['primary_pressed']}; }}
+
 /* кнопка без фона вообще (громкость) */
 #BareButton {{ background: transparent; border: none; border-radius: 20px; padding: 0; }}
 #BareButton:hover {{ background: transparent; }}

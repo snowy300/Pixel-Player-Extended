@@ -6,6 +6,7 @@ DEFAULTS = {
     "accent_hex": "",   # свой цвет из палитры ("" = используется пресет)
     "gapless": True,
     "remember": True,
+    "accent_buttons": True,   # акцентная заливка кнопок управления плеером
     "volume": 70,
     "cover_size": 72,   # размер обложек в списке треков (px)
 }

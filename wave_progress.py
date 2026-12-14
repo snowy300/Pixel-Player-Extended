@@ -22,6 +22,14 @@ class WaveProgress(QWidget):
     seekStarted = Signal()       # взялся за ползунок (держим)
     seekFinished = Signal()      # отпустил ползунок
 
+    # Геометрия волны (по референсу мобильного MD3-плеера):
+    # длинная плавная синусоида вместо частой мелкой ряби.
+    WAVELENGTH = 96.0     # длина одной волны по горизонтали, px
+    PEN_WIDTH = 4.0       # толщина штриха волны и плоской линии, px
+    # Скорость фазы, рад/тик (~30 fps). Медленно и плавно, без мелькания:
+    # полный цикл синусоиды — около 7 секунд.
+    PHASE_STEP = 0.03
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._value = 0        # ms
@@ -77,7 +85,9 @@ class WaveProgress(QWidget):
 
         moving = self._playing or self._loading
         if moving:
-            self._phase += 0.07
+            # Фаза плывёт медленно и плавно. Ограничиваем её двумя пи
+            # (sin периодичен) — без накопления ошибки float на долгой игре.
+            self._phase = (self._phase + self.PHASE_STEP) % (2.0 * math.pi)
 
         # Таймер крутится, пока играет/грузится или амплитуда ещё не доехала.
         if not moving and abs(target - self._amp) < 0.05:
@@ -119,7 +129,7 @@ class WaveProgress(QWidget):
         split_x = x_min + (x_max - x_min) * frac
         split_x = min(max(split_x, x_min), x_max)
 
-        wavelength = 46.0
+        wavelength = self.WAVELENGTH
 
         def wave_y(x: float) -> float:
             return mid + max_amp * math.sin((x / wavelength) * 2.0 * math.pi + self._phase)
@@ -130,7 +140,7 @@ class WaveProgress(QWidget):
         if split_x <= x_min + 0.5:
             flat_start = x_min
         if not self._loading and flat_start < x_max - 0.5:
-            pen_flat = QPen(QColor(COLORS["wave_idle"]), 3.0)
+            pen_flat = QPen(QColor(COLORS["wave_idle"]), self.PEN_WIDTH)
             pen_flat.setCapStyle(Qt.RoundCap)
             p.setPen(pen_flat)
             p.drawLine(QPointF(flat_start, mid), QPointF(x_max, mid))
@@ -148,7 +158,7 @@ class WaveProgress(QWidget):
                 path.lineTo(x, wave_y(x))
 
             accent = QColor(COLORS["primary"])
-            pen_wave = QPen(accent, 3.0)
+            pen_wave = QPen(accent, self.PEN_WIDTH)
             pen_wave.setCapStyle(Qt.RoundCap)
             pen_wave.setJoinStyle(Qt.RoundJoin)
             p.setPen(pen_wave)

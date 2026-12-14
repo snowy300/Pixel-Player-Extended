@@ -17,12 +17,14 @@ class SettingsDrawer(QDialog):
     Закрывается по Esc, по крестику или клику на пустое место (затемнение).
     """
 
-    def __init__(self, parent, on_apply=None, on_accent=None, on_cover_size=None):
+    def __init__(self, parent, on_apply=None, on_accent=None,
+                 on_cover_size=None, on_accent_buttons=None):
         super().__init__(parent, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool)
         self._parent = parent
         self._on_apply = on_apply
         self._on_accent = on_accent
         self._on_cover_size = on_cover_size
+        self._on_accent_buttons = on_accent_buttons
         self._slide = 0.0   # 0 = закрыто, 1 = открыто
         self._dir = 0
         self._accent_idx = 0
@@ -73,6 +75,15 @@ class SettingsDrawer(QDialog):
 
         self.remember_cb = QCheckBox("Запоминать громкость")
         lay.addWidget(self.remember_cb)
+
+        # Акцентная заливка кнопок плеера (как в мобильном MD3-плеере).
+        # Переключатель живой: применяется сразу, не дожидаясь «Готово».
+        self.accent_buttons_cb = QCheckBox("Акцентные кнопки управления")
+        self.accent_buttons_cb.setToolTip(
+            "Заливать кнопки плеера акцентным цветом темы"
+        )
+        self.accent_buttons_cb.toggled.connect(self._accent_buttons_toggled)
+        lay.addWidget(self.accent_buttons_cb)
 
         # --- размер обложек в списке треков ---
         lay.addSpacing(6)
@@ -146,10 +157,21 @@ class SettingsDrawer(QDialog):
         if self._on_cover_size:
             self._on_cover_size(snapped)
 
+    # ---------------- Акцентные кнопки ----------------
+    def _accent_buttons_toggled(self, checked):
+        # Живое применение: MainWindow сразу обновит кнопки и сохранит настройку.
+        if self._on_accent_buttons:
+            self._on_accent_buttons(bool(checked))
+
     # ---------------- Акцент ----------------
-    def set_values(self, gapless, remember, accent_idx, accent_hex="", cover_size=72):
+    def set_values(self, gapless, remember, accent_idx, accent_hex="",
+                   cover_size=72, accent_buttons=True):
         self.gapless_cb.setChecked(gapless)
         self.remember_cb.setChecked(remember)
+        # blockSignals: программная установка не должна слать сигнал-переключатель
+        self.accent_buttons_cb.blockSignals(True)
+        self.accent_buttons_cb.setChecked(bool(accent_buttons))
+        self.accent_buttons_cb.blockSignals(False)
         self.cover_slider.setValue(max(48, min(112, int(cover_size))))
         self._accent_hex = accent_hex or ""
         if self._accent_hex:
@@ -218,6 +240,7 @@ class SettingsDrawer(QDialog):
                 "gapless": self.gapless_cb.isChecked(),
                 "remember": self.remember_cb.isChecked(),
                 "cover_size": self.cover_slider.value(),
+                "accent_buttons": self.accent_buttons_cb.isChecked(),
             })
         self.close_drawer()
 

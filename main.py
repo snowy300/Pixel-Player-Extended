@@ -192,6 +192,10 @@ class PlayerPanel(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Card")
+        # Акцентная заливка кнопок управления — опция из настроек.
+        # До применения настройки кнопки выглядят стандартно.
+        self._accent_buttons = False
+        self._playing = False
         self._build_ui()
 
     def _build_ui(self):
@@ -320,10 +324,12 @@ class PlayerPanel(QFrame):
 
     def _set_play_icon(self, playing):
         sp = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
-        self.play_btn.setIcon(std_icon(self, sp, 36, COLORS["primary"]))
+        color = COLORS["on_primary"] if self._accent_buttons else COLORS["primary"]
+        self.play_btn.setIcon(std_icon(self, sp, 36, color))
         self.play_btn.setToolTip("Пауза" if playing else "Играть")
 
     def set_playing(self, playing):
+        self._playing = bool(playing)
         self._set_play_icon(playing)
         self.progress.set_playing(playing)
         # обложка НЕ меняет размер при play/pause — только волна прогресса
@@ -338,36 +344,82 @@ class PlayerPanel(QFrame):
             self.vol_btn.setToolTip("Выключить звук")
 
     def set_shuffle(self, on):
-        self._shuffle_on = on
-        if on:
-            self.shuffle_btn.setObjectName("IconButtonActive")
-            color = COLORS["primary"]
-        else:
-            self.shuffle_btn.setObjectName("IconButton")
-            color = COLORS["text_secondary"]
-        self.shuffle_btn.setIcon(icon_shuffle(color, 26))
-        self.shuffle_btn.style().unpolish(self.shuffle_btn)
-        self.shuffle_btn.style().polish(self.shuffle_btn)
+        self._shuffle_on = bool(on)
+        self._refresh_ctrl_style()
 
     def set_repeat(self, on):
-        self._repeat_on = on
-        if on:
-            self.repeat_btn.setObjectName("IconButtonActive")
-            color = COLORS["primary"]
+        self._repeat_on = bool(on)
+        self._refresh_ctrl_style()
+
+    def set_accent_buttons(self, enabled):
+        """Включить/выключить акцентную заливку кнопок управления.
+
+        Применяется сразу: меняем objectName (стиль из theme.py) и цвет
+        иконок — на акцентной заливке он контрастный (on_primary).
+        """
+        self._accent_buttons = bool(enabled)
+        self._refresh_ctrl_style()
+
+    def _refresh_ctrl_style(self):
+        """Единая точка перекраски кнопок управления.
+
+        Учитывает акцентный стиль, активные состояния shuffle/repeat
+        и текущий play/pause — чтобы после смены настроек или акцента
+        не осталось кнопок со старым цветом.
+        """
+        accent = self._accent_buttons
+        # На заливке primary иконка должна быть контрастной (тёмной).
+        accent_icon = COLORS["on_primary"]
+
+        # shuffle
+        if accent:
+            self.shuffle_btn.setObjectName(
+                "AccentButtonActive" if self._shuffle_on else "AccentButton")
+            shuffle_color = accent_icon
         else:
-            self.repeat_btn.setObjectName("IconButton")
-            color = COLORS["text_secondary"]
+            self.shuffle_btn.setObjectName(
+                "IconButtonActive" if self._shuffle_on else "IconButton")
+            shuffle_color = (COLORS["primary"] if self._shuffle_on
+                             else COLORS["text_secondary"])
+        self.shuffle_btn.setIcon(icon_shuffle(shuffle_color, 26))
+
+        # prev / next
+        nav_name = "AccentButton" if accent else "IconButton"
+        nav_color = accent_icon if accent else COLORS["text"]
+        for btn, sp in ((self.prev_btn, QStyle.StandardPixmap.SP_MediaSkipBackward),
+                        (self.next_btn, QStyle.StandardPixmap.SP_MediaSkipForward)):
+            btn.setObjectName(nav_name)
+            btn.setIcon(std_icon(self, sp, 28, nav_color))
+
+        # play / pause
+        self.play_btn.setObjectName("AccentFab" if accent else "FabPlay")
+        self._set_play_icon(self._playing)
+
+        # repeat
+        if accent:
+            self.repeat_btn.setObjectName(
+                "AccentButtonActive" if self._repeat_on else "AccentButton")
+            repeat_color = accent_icon
+        else:
+            self.repeat_btn.setObjectName(
+                "IconButtonActive" if self._repeat_on else "IconButton")
+            repeat_color = (COLORS["primary"] if self._repeat_on
+                            else COLORS["text_secondary"])
         self.repeat_btn.setIcon(
-            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 26, color)
+            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 26, repeat_color)
         )
-        self.repeat_btn.style().unpolish(self.repeat_btn)
-        self.repeat_btn.style().polish(self.repeat_btn)
+
+        # objectName участвует в QSS — без unpolish/polish новый стиль
+        # не применится до следующего события.
+        for btn in (self.shuffle_btn, self.prev_btn, self.play_btn,
+                    self.next_btn, self.repeat_btn):
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
 
     def recolor(self, playing=False):
         """Перекрасить динамические иконки после смены акцента."""
-        self._set_play_icon(playing)
-        self.set_shuffle(self._shuffle_on)
-        self.set_repeat(self._repeat_on)
+        self._playing = bool(playing)
+        self._refresh_ctrl_style()
         self.progress.update()
 
     def set_track(self, title, artist, cover_path):
@@ -479,6 +531,8 @@ class MainWindow(QMainWindow):
         self.current = -1
         self.gapless = bool(self.settings.get("gapless"))
         self.remember = bool(self.settings.get("remember"))
+        # акцентная заливка кнопок управления (переключается в настройках)
+        self.accent_buttons = bool(self.settings.get("accent_buttons"))
         # размер обложек в списке (меняется в настройках)
         self.cover_size = max(TRACK_COVER_MIN, min(
             TRACK_COVER_MAX, int(self.settings.get("cover_size") or TRACK_COVER_SIZE)))
@@ -549,6 +603,9 @@ class MainWindow(QMainWindow):
         outer.addLayout(body, 1)
 
         self.setCentralWidget(central)
+
+        # Акцентный стиль кнопок — сразу из настроек (без перезапуска).
+        self.player_panel.set_accent_buttons(self.accent_buttons)
 
         # громкость из настроек
         vol = int(self.settings.get("volume"))
@@ -1552,11 +1609,13 @@ class MainWindow(QMainWindow):
                 on_apply=self._apply_settings,
                 on_accent=self._accent_changed,
                 on_cover_size=self._preview_cover_size,
+                on_accent_buttons=self._accent_buttons_changed,
             )
         accent_idx = int(self.settings.get("accent"))
         accent_hex = str(self.settings.get("accent_hex") or "")
         self._drawer.set_values(self.gapless, self.remember, accent_idx,
-                                accent_hex, self.cover_size)
+                                accent_hex, self.cover_size,
+                                self.accent_buttons)
         self._drawer.open_drawer()
 
     def _preview_cover_size(self, size):
@@ -1583,7 +1642,22 @@ class MainWindow(QMainWindow):
         self.settings.set("remember", self.remember, save=False)
         self.settings.set("cover_size", int(vals.get("cover_size", self.cover_size)),
                           save=False)
+        if "accent_buttons" in vals:
+            enabled = bool(vals["accent_buttons"])
+            self.settings.set("accent_buttons", enabled, save=False)
+            if enabled != self.accent_buttons:
+                self.accent_buttons = enabled
+                self.player_panel.set_accent_buttons(enabled)
         self.settings.save()
+
+    def _accent_buttons_changed(self, enabled):
+        """Переключатель в настройках: применяем сразу, без «Готово»."""
+        enabled = bool(enabled)
+        if enabled == self.accent_buttons:
+            return
+        self.accent_buttons = enabled
+        self.settings.set("accent_buttons", enabled)
+        self.player_panel.set_accent_buttons(enabled)
 
     def _accent_changed(self, idx, hexv=""):
         # idx >= 0 — пресет из ACCENTS; idx == -1 — свой цвет из палитры
