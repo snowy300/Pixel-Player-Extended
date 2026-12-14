@@ -40,7 +40,8 @@
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
 - Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
   собран (`maturin develop --release`), тесты проверены:
-  Python 24/24 (добавлены 6 GUI-тестов визуальных доработок), Rust 4/4.
+  Python 26/26 (добавлены 8 GUI-тестов визуальных доработок и ярлыка),
+  Rust 4/4.
 
 ## Карта файлов
 
@@ -89,8 +90,8 @@ PIXEL_CORE_REQUIRE=1 QT_QPA_PLATFORM=offscreen \
 cd rust && PATH="$HOME/.cargo/bin:$PATH" cargo test --release
 ```
 
-Ожидается: Python **24/24 OK** (5 MPRIS + 8 Rust core + 2 facade +
-3 search + 6 UI visual; у MPRIS-тестов в логе бывает безобидный
+Ожидается: Python **26/26 OK** (5 MPRIS + 8 Rust core + 2 facade +
+3 search + 8 UI visual; у MPRIS-тестов в логе бывает безобидный
 `OSError: Bad file descriptor`), Rust **4/4 OK**. С `PIXEL_CORE_REQUIRE=1`
 отсутствие `pixel_core` — ошибка, а не skip.
 

@@ -204,7 +204,8 @@ QPushButton {{
 }}
 #IconButtonActive:hover {{ background: {blend(c['primary_container'], c['surface'], 0.25)}; }}
 
-#FabPlay {{ background: transparent; border-radius: 36px; padding: 0; border: none; }}
+/* Play — скруглённый прямоугольник, как у остальных кнопок (не круг) */
+#FabPlay {{ background: transparent; border-radius: 20px; padding: 0; border: none; }}
 #FabPlay:hover {{ background: transparent; }}
 #FabPlay:pressed {{ background: transparent; }}
 
@@ -226,9 +227,10 @@ QPushButton {{
 #AccentButtonActive:hover {{ background: {c['primary_hover']}; }}
 #AccentButtonActive:pressed {{ background: {c['primary_pressed']}; }}
 
-/* Большая кнопка play/pause — круглая, радиус = половина 72 px */
+/* Play/pause — 64 px, скруглённый прямоугольник (радиус < половины
+   высоты), а не круг: форма единая с остальными кнопками управления. */
 #AccentFab {{
-    background: {c['primary']}; border: none; border-radius: 36px; padding: 0;
+    background: {c['primary']}; border: none; border-radius: 20px; padding: 0;
 }}
 #AccentFab:hover {{ background: {c['primary_hover']}; }}
 #AccentFab:pressed {{ background: {c['primary_pressed']}; }}

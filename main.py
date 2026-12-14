@@ -189,6 +189,12 @@ class CoverLabel(QLabel):
 class PlayerPanel(QFrame):
     """Левая часть: обложка, управление, волна-прогресс, что играет, автор, громкость."""
 
+    # Геометрия группы управления: все кнопки одного размера (ориентир —
+    # «следующий трек»), Play лишь слегка крупнее; отступ плотный.
+    CTRL_SIZE = 56
+    PLAY_SIZE = 64
+    CTRL_SPACING = 8
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Card")
@@ -248,13 +254,13 @@ class PlayerPanel(QFrame):
         # --- И только потом кнопки управления ---
         ctrl = QHBoxLayout()
         ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        ctrl.setSpacing(16)
+        ctrl.setSpacing(self.CTRL_SPACING)
 
         self.shuffle_btn = QPushButton()
         self.shuffle_btn.setObjectName("IconButton")
-        self.shuffle_btn.setFixedSize(52, 52)
-        self.shuffle_btn.setIcon(icon_shuffle(COLORS["text_secondary"], 26))
-        self.shuffle_btn.setIconSize(QSize(26, 26))
+        self.shuffle_btn.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
+        self.shuffle_btn.setIcon(icon_shuffle(COLORS["text_secondary"], 28))
+        self.shuffle_btn.setIconSize(QSize(28, 28))
         self.shuffle_btn.setToolTip("Случайный порядок (shuffle)")
         self._shuffle_on = False
 
@@ -263,8 +269,8 @@ class PlayerPanel(QFrame):
 
         self.play_btn = QPushButton()
         self.play_btn.setObjectName("FabPlay")
-        self.play_btn.setFixedSize(72, 72)
-        self.play_btn.setIconSize(QSize(34, 34))
+        self.play_btn.setFixedSize(self.PLAY_SIZE, self.PLAY_SIZE)
+        self.play_btn.setIconSize(QSize(32, 32))
         self.play_btn.setToolTip("Играть")
         self._set_play_icon(False)
 
@@ -273,11 +279,11 @@ class PlayerPanel(QFrame):
 
         self.repeat_btn = QPushButton()
         self.repeat_btn.setObjectName("IconButton")
-        self.repeat_btn.setFixedSize(52, 52)
+        self.repeat_btn.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
         self.repeat_btn.setIcon(
-            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 26, COLORS["text_secondary"])
+            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 28, COLORS["text_secondary"])
         )
-        self.repeat_btn.setIconSize(QSize(26, 26))
+        self.repeat_btn.setIconSize(QSize(28, 28))
         self.repeat_btn.setToolTip("Повторять список с начала")
         self._repeat_on = False
 
@@ -317,7 +323,7 @@ class PlayerPanel(QFrame):
     def _ctrl_btn(self, sp):
         b = QPushButton()
         b.setObjectName("IconButton")
-        b.setFixedSize(56, 56)
+        b.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
         b.setIcon(std_icon(self, sp, 28, COLORS["text"]))
         b.setIconSize(QSize(28, 28))
         return b
@@ -325,7 +331,7 @@ class PlayerPanel(QFrame):
     def _set_play_icon(self, playing):
         sp = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
         color = COLORS["on_primary"] if self._accent_buttons else COLORS["primary"]
-        self.play_btn.setIcon(std_icon(self, sp, 36, color))
+        self.play_btn.setIcon(std_icon(self, sp, 32, color))
         self.play_btn.setToolTip("Пауза" if playing else "Играть")
 
     def set_playing(self, playing):
@@ -381,7 +387,7 @@ class PlayerPanel(QFrame):
                 "IconButtonActive" if self._shuffle_on else "IconButton")
             shuffle_color = (COLORS["primary"] if self._shuffle_on
                              else COLORS["text_secondary"])
-        self.shuffle_btn.setIcon(icon_shuffle(shuffle_color, 26))
+        self.shuffle_btn.setIcon(icon_shuffle(shuffle_color, 28))
 
         # prev / next
         nav_name = "AccentButton" if accent else "IconButton"
@@ -406,7 +412,7 @@ class PlayerPanel(QFrame):
             repeat_color = (COLORS["primary"] if self._repeat_on
                             else COLORS["text_secondary"])
         self.repeat_btn.setIcon(
-            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 26, repeat_color)
+            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 28, repeat_color)
         )
 
         # objectName участвует в QSS — без unpolish/polish новый стиль

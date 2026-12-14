@@ -11,6 +11,9 @@
 
 import json
 import os
+import shutil
+import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -168,6 +171,35 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertEqual(pp.shuffle_btn.objectName(), "IconButtonActive")
         self.assertEqual(pp.repeat_btn.objectName(), "IconButtonActive")
 
+    def test_control_buttons_uniform_and_compact(self):
+        """Все кнопки 56 px, Play 64 px, отступ плотный, форма — не круг."""
+        pp = self.win.player_panel
+        for btn in (pp.shuffle_btn, pp.prev_btn, pp.next_btn, pp.repeat_btn):
+            self.assertEqual((btn.width(), btn.height()), (56, 56))
+        self.assertEqual((pp.play_btn.width(), pp.play_btn.height()), (64, 64))
+
+        # отступ в ряду управления (ищем layout с кнопкой shuffle)
+        ctrl = None
+        root = pp.layout()
+        for i in range(root.count()):
+            lay = root.itemAt(i).layout()
+            if lay is not None and lay.indexOf(pp.shuffle_btn) != -1:
+                ctrl = lay
+                break
+        self.assertIsNotNone(ctrl)
+        self.assertEqual(ctrl.spacing(), 8)
+
+        # Play — скруглённый прямоугольник: радиус 20 < половины высоты 64.
+        from theme import build_qss
+        qss = build_qss()
+
+        def rule(selector):
+            start = qss.index(selector + " {")
+            return qss[start:qss.index("}", start)]
+
+        self.assertIn("border-radius: 20px", rule("#FabPlay"))
+        self.assertIn("border-radius: 20px", rule("#AccentFab"))
+
     def test_drawer_checkbox_applies_immediately(self):
         """Галочка в настройках переключает стиль сразу, без «Готово»."""
         self.win._open_settings()
@@ -187,6 +219,70 @@ class AccentButtonsTest(unittest.TestCase):
         dr.accent_buttons_cb.setChecked(True)
         self.assertTrue(self.win.accent_buttons)
         self.assertEqual(self.win.player_panel.play_btn.objectName(), "AccentFab")
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+@unittest.skipUnless(shutil.which("bash") and shutil.which("install"),
+                     "нужны bash и coreutils install")
+class DesktopShortcutTest(unittest.TestCase):
+    """Ярлык для wofi: install.sh ставит абсолютный Exec и сбрасывает кэш."""
+
+    def test_install_bakes_absolute_exec_and_resets_wofi_cache(self):
+        root = Path(tempfile.mkdtemp(prefix="pp-install-test-"))
+        self.addCleanup(shutil.rmtree, root, True)
+
+        # Минимальное дерево репозитория, нужное install.sh.
+        (root / "packaging/linux").mkdir(parents=True)
+        (root / "assets").mkdir()
+        (root / "dist/linux").mkdir(parents=True)
+        shutil.copy(REPO / "packaging/linux/install.sh",
+                    root / "packaging/linux/install.sh")
+        shutil.copy(REPO / "packaging/linux/pixelplayer.desktop",
+                    root / "packaging/linux/pixelplayer.desktop")
+        shutil.copy(REPO / "assets/pixel_player.png",
+                    root / "assets/pixel_player.png")
+        dummy = root / "dist/linux/pixelplayer"
+        dummy.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        dummy.chmod(0o755)
+
+        home = root / "home"
+        prefix = root / "prefix"
+        app_dir = prefix / "share/applications"
+        app_dir.mkdir(parents=True)
+        # старый дубль ярлыка и устаревший кэш wofi — должны исчезнуть
+        (app_dir / "PixelPlayer.desktop").write_text(
+            "[Desktop Entry]\n", encoding="utf-8")
+        cache = home / ".cache"
+        cache.mkdir(parents=True)
+        (cache / "wofi-drun").write_text("stale\n", encoding="utf-8")
+
+        env = dict(os.environ, HOME=str(home), PREFIX=str(prefix))
+        env.pop("XDG_CACHE_HOME", None)
+        res = subprocess.run(
+            ["bash", str(root / "packaging/linux/install.sh")],
+            cwd=root, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        desktop = (app_dir / "pixelplayer.desktop").read_text(encoding="utf-8")
+        bin_path = prefix / "bin/pixelplayer"
+        self.assertIn(f'Exec="{bin_path}" %U', desktop)
+        self.assertIn("Icon=pixelplayer", desktop)
+        self.assertIn("StartupWMClass=pixelplayer", desktop)
+        self.assertFalse((app_dir / "PixelPlayer.desktop").exists())
+        self.assertFalse((cache / "wofi-drun").exists())
+        self.assertTrue(bin_path.stat().st_mode & stat.S_IXUSR)
+        self.assertTrue(
+            (prefix / "share/icons/hicolor/256x256/apps/pixelplayer.png").exists()
+        )
+        if shutil.which("desktop-file-validate"):
+            check = subprocess.run(
+                ["desktop-file-validate", str(app_dir / "pixelplayer.desktop")],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(check.returncode, 0, check.stderr)
 
 
 if __name__ == "__main__":
