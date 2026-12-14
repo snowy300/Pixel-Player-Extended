@@ -49,6 +49,8 @@ from drawer import SettingsDrawer
 from settings import SettingsStore
 from theme import COLORS, ACCENTS, set_accent
 from sc_client import SoundCloud
+from version import __version__
+from wave_config import WAVE_DEFAULTS, normalize_wave_settings
 
 # --- Список треков: размер обложки и высота строки ---
 TRACK_COVER_SIZE = 72       # было 48 — иконки почти не были видны
@@ -103,6 +105,7 @@ class TopBar(QFrame):
 
         brand = QLabel("PIXEL PLAYER")
         brand.setObjectName("BrandLabel")
+        brand.setToolTip(f"Pixel Player {__version__}")
         hbox.addWidget(brand)
 
         hbox.addStretch(1)
@@ -366,6 +369,10 @@ class PlayerPanel(QFrame):
         self._accent_buttons = bool(enabled)
         self._refresh_ctrl_style()
 
+    def set_wave_settings(self, values):
+        """Передать параметры MD3-волны прогресс-бару (мгновенно)."""
+        self.progress.set_wave_settings(values)
+
     def _refresh_ctrl_style(self):
         """Единая точка перекраски кнопок управления.
 
@@ -539,6 +546,9 @@ class MainWindow(QMainWindow):
         self.remember = bool(self.settings.get("remember"))
         # акцентная заливка кнопок управления (переключается в настройках)
         self.accent_buttons = bool(self.settings.get("accent_buttons"))
+        # параметры MD3-волны прогресс-бара (раздел «Волна» в настройках)
+        self.wave_settings = normalize_wave_settings(
+            {k: self.settings.get(k) for k in WAVE_DEFAULTS})
         # размер обложек в списке (меняется в настройках)
         self.cover_size = max(TRACK_COVER_MIN, min(
             TRACK_COVER_MAX, int(self.settings.get("cover_size") or TRACK_COVER_SIZE)))
@@ -612,6 +622,8 @@ class MainWindow(QMainWindow):
 
         # Акцентный стиль кнопок — сразу из настроек (без перезапуска).
         self.player_panel.set_accent_buttons(self.accent_buttons)
+        # Параметры волны из settings.json — применяем при старте.
+        self.player_panel.set_wave_settings(self.wave_settings)
 
         # громкость из настроек
         vol = int(self.settings.get("volume"))
@@ -1616,12 +1628,13 @@ class MainWindow(QMainWindow):
                 on_accent=self._accent_changed,
                 on_cover_size=self._preview_cover_size,
                 on_accent_buttons=self._accent_buttons_changed,
+                on_wave_change=self._wave_changed,
             )
         accent_idx = int(self.settings.get("accent"))
         accent_hex = str(self.settings.get("accent_hex") or "")
         self._drawer.set_values(self.gapless, self.remember, accent_idx,
                                 accent_hex, self.cover_size,
-                                self.accent_buttons)
+                                self.accent_buttons, self.wave_settings)
         self._drawer.open_drawer()
 
     def _preview_cover_size(self, size):
@@ -1654,7 +1667,23 @@ class MainWindow(QMainWindow):
             if enabled != self.accent_buttons:
                 self.accent_buttons = enabled
                 self.player_panel.set_accent_buttons(enabled)
+        if "wave" in vals:
+            self._apply_wave_settings(vals["wave"], save=False)
         self.settings.save()
+
+    def _apply_wave_settings(self, values, save=True):
+        """Нормализовать, применить к волне и сохранить в settings.json."""
+        wave = normalize_wave_settings(values)
+        self.wave_settings = wave
+        for key, val in wave.items():
+            self.settings.set(key, val, save=False)
+        if save:
+            self.settings.save()
+        self.player_panel.set_wave_settings(wave)
+
+    def _wave_changed(self, values):
+        """Живое изменение ползунков раздела «Волна» (без «Готово»)."""
+        self._apply_wave_settings(values)
 
     def _accent_buttons_changed(self, enabled):
         """Переключатель в настройках: применяем сразу, без «Готово»."""
@@ -1708,6 +1737,7 @@ def run():
 
     app = QApplication(sys.argv)
     app.setApplicationName("Pixel Player")
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("PixelPlayer")
     # Wayland/X11: связываем окно с .desktop-файлом — от этого зависят
     # иконка в доке и сопоставление с MPRIS-сервисом.

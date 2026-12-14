@@ -5,6 +5,7 @@ from PySide6.QtGui import QPainter, QPen, QColor, QPainterPath
 from PySide6.QtWidgets import QWidget
 
 from theme import COLORS
+from wave_config import WAVE_DEFAULTS, normalize_wave_settings, phase_step_for_speed
 
 
 class WaveProgress(QWidget):
@@ -22,13 +23,13 @@ class WaveProgress(QWidget):
     seekStarted = Signal()       # взялся за ползунок (держим)
     seekFinished = Signal()      # отпустил ползунок
 
-    # Геометрия волны (по референсу мобильного MD3-плеера):
+    # Значения по умолчанию (по референсу мобильного MD3-плеера):
     # длинная плавная синусоида вместо частой мелкой ряби.
-    WAVELENGTH = 96.0     # длина одной волны по горизонтали, px
-    PEN_WIDTH = 4.0       # толщина штриха волны и плоской линии, px
-    # Скорость фазы, рад/тик (~30 fps). Медленно и плавно, без мелькания:
-    # полный цикл синусоиды — около 7 секунд.
-    PHASE_STEP = 0.03
+    # Пользователь меняет их в настройках → раздел «Волна».
+    WAVELENGTH = float(WAVE_DEFAULTS["wave_length"])
+    PEN_WIDTH = float(WAVE_DEFAULTS["wave_width"])
+    PHASE_STEP = phase_step_for_speed(WAVE_DEFAULTS["wave_speed"])
+    AMPLITUDE = float(WAVE_DEFAULTS["wave_amplitude"])
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -36,12 +37,20 @@ class WaveProgress(QWidget):
         self._duration = 0     # ms
         self._playing = False
         self._loading = False
-        self._amp = 0.0        # текущая амплитуда (анимируется плавно)
         self._phase = 0.0      # фаза волны (бегёт при игре/загрузке)
         self._radius = 14      # радиус скругления (совпадает с трек-баром)
         self._dragging = False
 
-        self.setMinimumHeight(30)
+        # Настраиваемая геометрия/анимация (см. wave_config.py).
+        self._wave = normalize_wave_settings()
+        self._wavelength = float(self._wave["wave_length"])
+        self._pen_width = float(self._wave["wave_width"])
+        self._phase_step = phase_step_for_speed(self._wave["wave_speed"])
+        self._amp_target = float(self._wave["wave_amplitude"])
+        self._amp = 0.0        # текущая амплитуда (анимируется плавно)
+
+        # 38 px минимум: полная амплитуда 16 px помещается без обрезки.
+        self.setMinimumHeight(38)
 
         self._timer = QTimer(self)
         self._timer.setInterval(33)  # ~30 fps
@@ -68,12 +77,34 @@ class WaveProgress(QWidget):
         self._radius = max(0, int(radius))
         self.update()
 
+    def set_wave_settings(self, values=None):
+        """Применить параметры волны из настроек (мгновенно, без перезапуска).
+
+        Значения нормализуются по диапазонам из wave_config.py: битый
+        settings.json не должен ломать рендер. Перемотка/время/пауза не
+        затрагиваются — меняется только внешний вид и скорость фазы.
+        """
+        self._wave = normalize_wave_settings(values)
+        self._wavelength = float(self._wave["wave_length"])
+        self._pen_width = float(self._wave["wave_width"])
+        self._phase_step = phase_step_for_speed(self._wave["wave_speed"])
+        self._amp_target = float(self._wave["wave_amplitude"])
+        # Амплитуду ставим сразу, чтобы изменение было видно и на паузе
+        # (когда таймер анимации остановлен).
+        self._amp = self._amp_target
+        if (self._playing or self._loading) and self._phase_step > 0.0:
+            self._ensure_timer()
+        self.update()
+
+    def wave_settings(self):
+        """Текущие параметры волны (для тестов/панели настроек)."""
+        return dict(self._wave)
+
     # ------------------------------------------------------------- ticker ---
     def _target_amp(self):
         # Пройденная часть волнистая всегда (и при игре, и на паузе) —
         # при игре она просто двигается, на паузе замирает.
-        # Полный размах (2 * amp) = 18 px — как у ползунка QSlider.
-        return 9.0
+        return self._amp_target
 
     def _tick(self):
         target = self._target_amp()
@@ -83,11 +114,12 @@ class WaveProgress(QWidget):
         else:
             self._amp += diff * 0.14
 
-        moving = self._playing or self._loading
+        # При нулевой скорости анимации фаза стоит — таймер не крутим зря.
+        moving = (self._playing or self._loading) and self._phase_step > 0.0
         if moving:
-            # Фаза плывёт медленно и плавно. Ограничиваем её двумя пи
-            # (sin периодичен) — без накопления ошибки float на долгой игре.
-            self._phase = (self._phase + self.PHASE_STEP) % (2.0 * math.pi)
+            # Фаза плывёт плавно с выбранной скоростью. Ограничиваем её
+            # двумя пи (sin периодичен) — без накопления ошибки float.
+            self._phase = (self._phase + self._phase_step) % (2.0 * math.pi)
 
         # Таймер крутится, пока играет/грузится или амплитуда ещё не доехала.
         if not moving and abs(target - self._amp) < 0.05:
@@ -129,7 +161,7 @@ class WaveProgress(QWidget):
         split_x = x_min + (x_max - x_min) * frac
         split_x = min(max(split_x, x_min), x_max)
 
-        wavelength = self.WAVELENGTH
+        wavelength = self._wavelength
 
         def wave_y(x: float) -> float:
             return mid + max_amp * math.sin((x / wavelength) * 2.0 * math.pi + self._phase)
@@ -140,7 +172,7 @@ class WaveProgress(QWidget):
         if split_x <= x_min + 0.5:
             flat_start = x_min
         if not self._loading and flat_start < x_max - 0.5:
-            pen_flat = QPen(QColor(COLORS["wave_idle"]), self.PEN_WIDTH)
+            pen_flat = QPen(QColor(COLORS["wave_idle"]), self._pen_width)
             pen_flat.setCapStyle(Qt.RoundCap)
             p.setPen(pen_flat)
             p.drawLine(QPointF(flat_start, mid), QPointF(x_max, mid))
@@ -158,7 +190,7 @@ class WaveProgress(QWidget):
                 path.lineTo(x, wave_y(x))
 
             accent = QColor(COLORS["primary"])
-            pen_wave = QPen(accent, self.PEN_WIDTH)
+            pen_wave = QPen(accent, self._pen_width)
             pen_wave.setCapStyle(Qt.RoundCap)
             pen_wave.setJoinStyle(Qt.RoundJoin)
             p.setPen(pen_wave)

@@ -1,5 +1,7 @@
 # Pixel Player
 
+**Version 1.1.0**
+
 A desktop music player for Windows and Linux, written in Python with PySide6
 and distributed as a single executable (no Python installation needed for end
 users).
@@ -18,9 +20,14 @@ It keeps the upstream Windows player and adds:
   `PIXEL_SC_BACKEND=python` to force it.
 - **Separate search per mode** — a SoundCloud query no longer leaks into the
   library filter when switching tabs.
+- **MD3 player visuals** — smooth squiggly wave progress bar, optional
+  accent-filled control buttons, compact rounded button row.
+- **Live wave tuning** — a "Волна" section in settings adjusts wave speed,
+  stroke width, amplitude and wavelength in real time; values persist in
+  `settings.json` and reset to defaults with one button.
 - Tested on Arch Linux with Hyprland/Wayland; the Windows path is unchanged.
 
-Branch: `linux-rust` (Linux support + Rust core + fixes).
+Branch: `main` (Linux support + Rust core + fixes + MD3 visuals).
 
 ## Features
 
@@ -29,13 +36,30 @@ Branch: `linux-rust` (Linux support + Rust core + fixes).
 - **SoundCloud** — search tracks, play them via HLS or download them to a
   local cache, load cover art.
 - **Playback** — play/pause, next/previous, shuffle, repeat, seek with an
-  animated wave progress bar.
+  animated MD3 squiggly wave progress bar.
 - **System integration** — media keys and metadata in the system UI.
   Windows: SMTC (volume overlay). Linux: MPRIS2 (GNOME/KDE "now playing"
   widget, `playerctl`, desktop media keys).
 - **Settings** — accent color, automatic next track, remembering volume,
-  playlist cover size.
+  playlist cover size, accent control buttons, and live wave tuning
+  (speed, stroke width, amplitude, wavelength, reset to defaults).
 - **Single-file build** — PyInstaller spec included.
+
+### Wave tuning
+
+Open **Настройки → Волна** to tune the progress bar in real time. Changes are
+applied immediately and written to `~/.music_player/settings.json`:
+
+| Option | Range | Default |
+|---|---|---|
+| Animation speed | 0–100 % | 30 % |
+| Line width | 2–8 px | 4 px |
+| Wave amplitude | 0–16 px | 9 px |
+| Wavelength | 40–200 px | 96 px |
+
+**Сбросить волну** returns all four options to their defaults. The same
+values are read on startup; invalid or missing values fall back safely.
+Versioning is kept in `version.py` (`major.minor.patch`).
 
 ## Getting started
 
@@ -99,6 +123,11 @@ packaging/linux/install.sh    # install into ~/.local
 Or manually: `venv/bin/python -m PyInstaller PixelPlayer.spec --noconfirm`
 produces `dist/pixelplayer`. The install script copies the binary, icon and
 `.desktop` entry into `~/.local` (override with `PREFIX=/usr/local`).
+
+The installed `.desktop` entry uses an **absolute** `Exec` path, so launchers
+such as wofi work even when `~/.local/bin` is not in the graphical session's
+`PATH`. `install.sh` also removes an old duplicate entry and clears
+`~/.cache/wofi-drun`; wofi rebuilds that cache the next time it opens.
 
 ## Where data is stored
 

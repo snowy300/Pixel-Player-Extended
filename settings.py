@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from wave_config import WAVE_DEFAULTS
+
 DEFAULTS = {
     "accent": 0,
     "accent_hex": "",   # свой цвет из палитры ("" = используется пресет)
@@ -9,6 +11,8 @@ DEFAULTS = {
     "accent_buttons": True,   # акцентная заливка кнопок управления плеером
     "volume": 70,
     "cover_size": 72,   # размер обложек в списке треков (px)
+    # Параметры MD3-волны прогресс-бара (раздел «Волна» в настройках).
+    **WAVE_DEFAULTS,
 }
 
 

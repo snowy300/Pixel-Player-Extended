@@ -23,16 +23,17 @@
   `2e7a1bd`. В upstream теперь есть только этот фикс.
 - **Linux/MPRIS (PR #2) и Rust-ядро (PR #5) upstream не принял** —
   они живут только в форке.
-- `fork/main` = `ad95c71`: Linux/MPRIS + Rust + README «This fork» +
-  тот же фикс поиска (`5127e92`) + `AGENTS.md` + визуальные доработки
-  (волна MD3, акцентные кнопки, плотная группа управления).
+- `fork/main`: Linux/MPRIS + Rust + README «This fork» + тот же фикс
+  поиска (`5127e92`) + `AGENTS.md` + визуальные доработки (волна MD3,
+  акцентные кнопки, плотная группа управления) + раздел настроек
+  «Волна» и версия `1.1.0` (`version.py`).
   История форка расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
 - Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile, ~102 МБ,
-  собран 2026-12-14 23:19 из `ad95c71`, Rust-ядро внутри; md5
-  `3d1d85bebf93baf1e07736f99456fb22`),
+  версия 1.1.0, собран 2026-12-14 23:28, Rust-ядро внутри; md5
+  `0c6d7cb134a7f3348ce658105854f0d0`),
   `~/.local/share/applications/pixelplayer.desktop` (Exec с абсолютным
   путём), иконка в
   `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
@@ -43,8 +44,8 @@
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
 - Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
   собран (`maturin develop --release`), тесты проверены:
-  Python 26/26 (добавлены 8 GUI-тестов визуальных доработок и ярлыка),
-  Rust 4/4.
+  Python 32/32 (GUI/конфиг-тесты визуальных доработок, волны, версии и
+  ярлыка), Rust 4/4. Версия проекта — `version.py` (`1.1.0`).
 
 ## Карта файлов
 
@@ -57,6 +58,8 @@
 | `hotkeys.py` | глобальные медиаклавиши (pynput) — фолбэк без MPRIS |
 | `library.py` | `library.json`, копирование треков, теги, обложки |
 | `settings.py` | `settings.json` |
+| `wave_config.py` | дефолты/диапазоны/нормализация параметров MD3-волны |
+| `version.py` | версия приложения (`1.x.x`) |
 | `track_dialog.py` | диалог добавления/редактирования трека |
 | `PixelPlayer.spec` | PyInstaller: `PixelPlayer` на Windows, `pixelplayer` на Linux |
 | `packaging/linux/` | `build.sh`, `install.sh`, `pixelplayer.desktop` |
@@ -93,8 +96,8 @@ PIXEL_CORE_REQUIRE=1 QT_QPA_PLATFORM=offscreen \
 cd rust && PATH="$HOME/.cargo/bin:$PATH" cargo test --release
 ```
 
-Ожидается: Python **26/26 OK** (5 MPRIS + 8 Rust core + 2 facade +
-3 search + 8 UI visual; у MPRIS-тестов в логе бывает безобидный
+Ожидается: Python **32/32 OK** (5 MPRIS + 8 Rust core + 2 facade +
+3 search + 14 UI visual/config; у MPRIS-тестов в логе бывает безобидный
 `OSError: Bad file descriptor`), Rust **4/4 OK**. С `PIXEL_CORE_REQUIRE=1`
 отсутствие `pixel_core` — ошибка, а не skip.
 

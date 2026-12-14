@@ -168,6 +168,9 @@ QLabel {{ background: transparent; }}
 }}
 #TopBar {{ border-radius: 14px; }}
 #DrawerPanel {{ background: {c['surface']}; border: none; border-left: 1px solid {c['outline']}; }}
+/* Прокручиваемая часть настроек — без собственного фона, чтобы не
+   выделялась полосой на фоне панели. */
+#DrawerScroll, #DrawerViewport, #DrawerContent {{ background: transparent; border: none; }}
 #Scrim {{ background: rgba(8, 9, 12, 150); }}
 
 /* ---------- Labels ---------- */

@@ -98,6 +98,38 @@ class WaveVisualsTest(unittest.TestCase):
         self.assertGreaterEqual(w._phase, 0.0)
         w._timer.stop()
 
+    def test_custom_wave_settings_apply_instantly(self):
+        """Параметры волны применяются сразу (включая паузу) и не ломают перемотку."""
+        w = self._make_wave()
+        w.set_range(4000, 10000)
+        w.set_playing(False)
+        w.set_wave_settings({
+            "wave_speed": 60, "wave_width": 7,
+            "wave_amplitude": 14, "wave_length": 160,
+        })
+        self.assertAlmostEqual(w._phase_step, 0.06)
+        self.assertEqual(w._pen_width, 7.0)
+        self.assertEqual(w._amp_target, 14.0)
+        self.assertEqual(w._amp, 14.0)   # видно и на паузе, без таймера
+        self.assertEqual(w._wavelength, 160.0)
+        # Время/позиция/перемотка не затронуты.
+        self.assertEqual(w._value, 4000)
+        self.assertEqual(w._duration, 10000)
+        self.assertEqual(w._x_to_ms(w.width() / 2), w._duration // 2)
+        # На паузе фаза стоит.
+        w._tick()
+        self.assertEqual(w._phase, 0.0)
+
+        # Мусорные значения нормализуются в диапазоны, а не падают.
+        w.set_wave_settings({
+            "wave_speed": 999, "wave_width": -1,
+            "wave_amplitude": "abc", "wave_length": 5,
+        })
+        self.assertEqual(w._wave, {
+            "wave_speed": 100, "wave_width": 2,
+            "wave_amplitude": 9, "wave_length": 40,
+        })
+
 
 @unittest.skipUnless(HAVE_QT, "не установлен PySide6")
 class AccentButtonsTest(unittest.TestCase):
@@ -219,6 +251,111 @@ class AccentButtonsTest(unittest.TestCase):
         dr.accent_buttons_cb.setChecked(True)
         self.assertTrue(self.win.accent_buttons)
         self.assertEqual(self.win.player_panel.play_btn.objectName(), "AccentFab")
+
+    def test_wave_drawer_live_apply_reset_and_persist(self):
+        """Ползунки «Волны» меняют рендер сразу, сохраняются и сбрасываются."""
+        self.win._open_settings()
+        dr = self.win._drawer
+        progress = self.win.player_panel.progress
+
+        # значения по умолчанию
+        self.assertEqual(dr._wave_sliders["wave_speed"].value(), 30)
+        self.assertEqual(dr._wave_sliders["wave_width"].value(), 4)
+        self.assertEqual(dr._wave_sliders["wave_amplitude"].value(), 9)
+        self.assertEqual(dr._wave_sliders["wave_length"].value(), 96)
+
+        # живое изменение — без «Готово»
+        dr._wave_sliders["wave_speed"].setValue(60)
+        dr._wave_sliders["wave_width"].setValue(7)
+        dr._wave_sliders["wave_amplitude"].setValue(14)
+        dr._wave_sliders["wave_length"].setValue(160)
+
+        self.assertAlmostEqual(progress._phase_step, 0.06)
+        self.assertEqual(progress._pen_width, 7.0)
+        self.assertEqual(progress._amp_target, 14.0)
+        self.assertEqual(progress._wavelength, 160.0)
+        self.assertEqual(dr._wave_value_labels["wave_speed"].text(), "60 %")
+        self.assertEqual(dr._wave_value_labels["wave_length"].text(), "160 px")
+
+        saved = json.loads(
+            (Path(self.home) / ".music_player" / "settings.json")
+            .read_text(encoding="utf-8")
+        )
+        self.assertEqual(saved["wave_speed"], 60)
+        self.assertEqual(saved["wave_width"], 7)
+        self.assertEqual(saved["wave_amplitude"], 14)
+        self.assertEqual(saved["wave_length"], 160)
+
+        # сброс к дефолту — сразу и с сохранением
+        dr.wave_reset_btn.click()
+        self.assertEqual(dr._wave_sliders["wave_speed"].value(), 30)
+        self.assertEqual(progress._phase_step, 0.03)
+        self.assertEqual(progress._pen_width, 4.0)
+        saved = json.loads(
+            (Path(self.home) / ".music_player" / "settings.json")
+            .read_text(encoding="utf-8")
+        )
+        self.assertEqual(saved["wave_length"], 96)
+
+    def test_wave_settings_loaded_at_startup(self):
+        """Сохранённые параметры читаются при старте и применяются к волне."""
+        self.win.close()
+        self.win.deleteLater()
+        self.app.processEvents()
+        (Path(self.home) / ".music_player" / "settings.json").write_text(
+            json.dumps({
+                "wave_speed": 50, "wave_width": 6,
+                "wave_amplitude": 12, "wave_length": 140,
+                "volume": 40,
+            }),
+            encoding="utf-8",
+        )
+        from settings import SettingsStore
+        self.win = self.m.MainWindow(SettingsStore())
+        self.assertEqual(self.win.wave_settings, {
+            "wave_speed": 50, "wave_width": 6,
+            "wave_amplitude": 12, "wave_length": 140,
+        })
+        p = self.win.player_panel.progress
+        self.assertAlmostEqual(p._phase_step, 0.05)
+        self.assertEqual(p._pen_width, 6.0)
+        self.assertEqual(p._amp, 12.0)
+        self.assertEqual(p._wavelength, 140.0)
+
+
+class WaveConfigAndVersionTest(unittest.TestCase):
+    """Чистые проверки конфига волны и версии проекта (без Qt)."""
+
+    @unittest.skipUnless(HAVE_QT, "не установлен PySide6")
+    def test_settings_defaults_include_wave(self):
+        from settings import DEFAULTS
+        from wave_config import WAVE_DEFAULTS
+        for key, value in WAVE_DEFAULTS.items():
+            self.assertEqual(DEFAULTS[key], value)
+
+    def test_wave_normalization_and_phase_mapping(self):
+        from wave_config import (
+            WAVE_DEFAULTS, normalize_wave_settings, phase_step_for_speed,
+        )
+        self.assertEqual(normalize_wave_settings(), WAVE_DEFAULTS)
+        self.assertEqual(
+            normalize_wave_settings({
+                "wave_speed": "150", "wave_width": 0,
+                "wave_amplitude": None, "wave_length": -20,
+            }),
+            {"wave_speed": 100, "wave_width": 2,
+             "wave_amplitude": 9, "wave_length": 40},
+        )
+        self.assertAlmostEqual(phase_step_for_speed(0), 0.0)
+        self.assertAlmostEqual(phase_step_for_speed(30), 0.03)
+        self.assertAlmostEqual(phase_step_for_speed(100), 0.1)
+
+    def test_version_format_and_readme(self):
+        import re
+        from version import __version__
+        self.assertRegex(__version__, r"^1\.\d+\.\d+$")
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"Version {__version__}", readme)
 
 
 REPO = Path(__file__).resolve().parents[1]

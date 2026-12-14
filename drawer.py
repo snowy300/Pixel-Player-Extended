@@ -2,11 +2,16 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog, QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QPushButton, QCheckBox, QSlider, QApplication, QColorDialog,
+    QLabel, QPushButton, QCheckBox, QSlider, QScrollArea,
+    QApplication, QColorDialog,
 )
 
 from theme import ACCENTS, COLORS, set_accent, refresh_app, on_color_for
 from utils import icon_menu
+from wave_config import (
+    WAVE_DEFAULTS, WAVE_LABELS, WAVE_RANGES, WAVE_STEPS, WAVE_SUFFIXES,
+    normalize_wave_settings,
+)
 
 PANEL_W = 400
 
@@ -18,13 +23,15 @@ class SettingsDrawer(QDialog):
     """
 
     def __init__(self, parent, on_apply=None, on_accent=None,
-                 on_cover_size=None, on_accent_buttons=None):
+                 on_cover_size=None, on_accent_buttons=None,
+                 on_wave_change=None):
         super().__init__(parent, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool)
         self._parent = parent
         self._on_apply = on_apply
         self._on_accent = on_accent
         self._on_cover_size = on_cover_size
         self._on_accent_buttons = on_accent_buttons
+        self._on_wave_change = on_wave_change
         self._slide = 0.0   # 0 = закрыто, 1 = открыто
         self._dir = 0
         self._accent_idx = 0
@@ -70,11 +77,29 @@ class SettingsDrawer(QDialog):
 
         lay.addSpacing(6)
 
+        # Содержимое настроек прокручивается: при небольшом окне (например,
+        # tiled-раскладке Hyprland) блок «Волна» и палитра не обрезаются.
+        self._scroll = QScrollArea()
+        self._scroll.setObjectName("DrawerScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.viewport().setObjectName("DrawerViewport")
+
+        self._content = QWidget()
+        self._content.setObjectName("DrawerContent")
+        content = QVBoxLayout(self._content)
+        content.setContentsMargins(0, 0, 6, 0)   # место под скроллбар
+        content.setSpacing(12)
+        self._scroll.setWidget(self._content)
+        lay.addWidget(self._scroll, 1)
+
         self.gapless_cb = QCheckBox("Автопереход на следующий трек")
-        lay.addWidget(self.gapless_cb)
+        content.addWidget(self.gapless_cb)
 
         self.remember_cb = QCheckBox("Запоминать громкость")
-        lay.addWidget(self.remember_cb)
+        content.addWidget(self.remember_cb)
 
         # Акцентная заливка кнопок плеера (как в мобильном MD3-плеере).
         # Переключатель живой: применяется сразу, не дожидаясь «Готово».
@@ -83,10 +108,10 @@ class SettingsDrawer(QDialog):
             "Заливать кнопки плеера акцентным цветом темы"
         )
         self.accent_buttons_cb.toggled.connect(self._accent_buttons_toggled)
-        lay.addWidget(self.accent_buttons_cb)
+        content.addWidget(self.accent_buttons_cb)
 
         # --- размер обложек в списке треков ---
-        lay.addSpacing(6)
+        content.addSpacing(4)
         cov_row = QHBoxLayout()
         cov_lbl = QLabel("Размер обложек в списке")
         cov_lbl.setObjectName("SecondaryLabel")
@@ -95,7 +120,7 @@ class SettingsDrawer(QDialog):
         self.cover_val_lbl = QLabel("72 px")
         self.cover_val_lbl.setObjectName("SecondaryLabel")
         cov_row.addWidget(self.cover_val_lbl)
-        lay.addLayout(cov_row)
+        content.addLayout(cov_row)
 
         self.cover_slider = QSlider(Qt.Orientation.Horizontal)
         self.cover_slider.setRange(48, 112)
@@ -104,13 +129,63 @@ class SettingsDrawer(QDialog):
         self.cover_slider.setFixedHeight(24)
         self.cover_slider.setToolTip("Размер обложек в списке треков")
         self.cover_slider.valueChanged.connect(self._cover_changed)
-        lay.addWidget(self.cover_slider)
+        content.addWidget(self.cover_slider)
 
-        lay.addSpacing(8)
+        # --- раздел «Волна»: живая настройка MD3-синусоиды ---
+        content.addSpacing(6)
+        wave_head = QLabel("Волна")
+        wave_head.setObjectName("HeadingLabel")
+        content.addWidget(wave_head)
+        wave_hint = QLabel("Синусоида прогресс-бара — изменения видны сразу")
+        wave_hint.setObjectName("SecondaryLabel")
+        wave_hint.setWordWrap(True)
+        content.addWidget(wave_hint)
 
+        self._wave_sliders = {}
+        self._wave_value_labels = {}
+        wave_tips = {
+            "wave_speed": "Скорость движения фазы при воспроизведении",
+            "wave_width": "Толщина штриха волны и плоской линии",
+            "wave_amplitude": "Высота волны от середины (полный размах — 2×)",
+            "wave_length": "Длина одной волны по горизонтали: больше — плавнее",
+        }
+        for key in ("wave_speed", "wave_width",
+                    "wave_amplitude", "wave_length"):
+            row = QHBoxLayout()
+            lbl = QLabel(WAVE_LABELS[key])
+            lbl.setObjectName("SecondaryLabel")
+            row.addWidget(lbl)
+            row.addStretch(1)
+            val = QLabel()
+            val.setObjectName("SecondaryLabel")
+            row.addWidget(val)
+            content.addLayout(row)
+
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(*WAVE_RANGES[key])
+            slider.setSingleStep(WAVE_STEPS[key])
+            slider.setPageStep(WAVE_STEPS[key] * 2)
+            slider.setFixedHeight(24)
+            slider.setToolTip(wave_tips[key])
+            slider.valueChanged.connect(self._wave_changed)
+            content.addWidget(slider)
+
+            self._wave_sliders[key] = slider
+            self._wave_value_labels[key] = val
+
+        self.wave_reset_btn = QPushButton("  Сбросить волну")
+        self.wave_reset_btn.setObjectName("TonalButton")
+        self.wave_reset_btn.setToolTip(
+            "Вернуть заводские параметры волны"
+        )
+        self.wave_reset_btn.clicked.connect(self._reset_wave)
+        content.addWidget(self.wave_reset_btn)
+
+        # --- цвет акцента ---
+        content.addSpacing(6)
         acc_lbl = QLabel("Цвет акцента")
         acc_lbl.setObjectName("SecondaryLabel")
-        lay.addWidget(acc_lbl)
+        content.addWidget(acc_lbl)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -126,7 +201,7 @@ class SettingsDrawer(QDialog):
             btn.clicked.connect(lambda _=False, idx=i: self._pick_accent(idx))
             grid.addWidget(btn, i // 6, i % 6)   # 6 кружков в ряд
             self._swatches.append((btn, primary))
-        lay.addLayout(grid)
+        content.addLayout(grid)
 
         # --- своя палитра: любой цвет через QColorDialog ---
         self.custom_btn = QPushButton("  Палитра…")
@@ -134,9 +209,9 @@ class SettingsDrawer(QDialog):
         self.custom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.custom_btn.setToolTip("Открыть палитру и выбрать любой цвет")
         self.custom_btn.clicked.connect(self._pick_custom)
-        lay.addWidget(self.custom_btn)
+        content.addWidget(self.custom_btn)
 
-        lay.addStretch(1)
+        content.addStretch(1)
 
         done = QPushButton("Готово")
         done.setObjectName("PrimaryButton")
@@ -157,6 +232,29 @@ class SettingsDrawer(QDialog):
         if self._on_cover_size:
             self._on_cover_size(snapped)
 
+    # ---------------- Волна ----------------
+    def _wave_values(self):
+        return {key: slider.value()
+                for key, slider in self._wave_sliders.items()}
+
+    def _update_wave_labels(self, values):
+        for key, label in self._wave_value_labels.items():
+            label.setText(f"{values[key]}{WAVE_SUFFIXES[key]}")
+
+    def _wave_changed(self, *_):
+        values = self._wave_values()
+        self._update_wave_labels(values)
+        if self._on_wave_change:
+            self._on_wave_change(values)
+
+    def _reset_wave(self):
+        """Сброс всех параметров волны к заводским значениям."""
+        for key, slider in self._wave_sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(WAVE_DEFAULTS[key])
+            slider.blockSignals(False)
+        self._wave_changed()
+
     # ---------------- Акцентные кнопки ----------------
     def _accent_buttons_toggled(self, checked):
         # Живое применение: MainWindow сразу обновит кнопки и сохранит настройку.
@@ -165,7 +263,7 @@ class SettingsDrawer(QDialog):
 
     # ---------------- Акцент ----------------
     def set_values(self, gapless, remember, accent_idx, accent_hex="",
-                   cover_size=72, accent_buttons=True):
+                   cover_size=72, accent_buttons=True, wave=None):
         self.gapless_cb.setChecked(gapless)
         self.remember_cb.setChecked(remember)
         # blockSignals: программная установка не должна слать сигнал-переключатель
@@ -173,6 +271,12 @@ class SettingsDrawer(QDialog):
         self.accent_buttons_cb.setChecked(bool(accent_buttons))
         self.accent_buttons_cb.blockSignals(False)
         self.cover_slider.setValue(max(48, min(112, int(cover_size))))
+        wave = normalize_wave_settings(wave)
+        for key, slider in self._wave_sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(wave[key])
+            slider.blockSignals(False)
+        self._update_wave_labels(wave)
         self._accent_hex = accent_hex or ""
         if self._accent_hex:
             self._accent_idx = -1   # активен свой цвет из палитры
@@ -241,6 +345,7 @@ class SettingsDrawer(QDialog):
                 "remember": self.remember_cb.isChecked(),
                 "cover_size": self.cover_slider.value(),
                 "accent_buttons": self.accent_buttons_cb.isChecked(),
+                "wave": self._wave_values(),
             })
         self.close_drawer()
 
