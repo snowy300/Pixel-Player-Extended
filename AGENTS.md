@@ -23,16 +23,19 @@
   `2e7a1bd`. В upstream теперь есть только этот фикс.
 - **Linux/MPRIS (PR #2) и Rust-ядро (PR #5) upstream не принял** —
   они живут только в форке.
-- `fork/main` = `4f84c13`: Linux/MPRIS + Rust + README «This fork» +
-  тот же фикс поиска (`5127e92`) + `AGENTS.md`. История форка
-  расходится с upstream:
+- `fork/main` = `ad95c71`: Linux/MPRIS + Rust + README «This fork» +
+  тот же фикс поиска (`5127e92`) + `AGENTS.md` + визуальные доработки
+  (волна MD3, акцентные кнопки, плотная группа управления).
+  История форка расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
-- Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile, ~123 МБ,
-  собран 2026-12-10 23:27 из `4d722ba`, Rust-ядро внутри есть),
-  `~/.local/share/applications/pixelplayer.desktop`,
-  иконка в `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
+- Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile, ~102 МБ,
+  собран 2026-12-14 23:19 из `ad95c71`, Rust-ядро внутри; md5
+  `3d1d85bebf93baf1e07736f99456fb22`),
+  `~/.local/share/applications/pixelplayer.desktop` (Exec с абсолютным
+  путём), иконка в
+  `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
 - Библиотека пользователя: `~/.music_player/` — **4 трека**, md5
   `library.json` = `b8b8ece9ccd92d072597d63bccdde5da`. Не терять.
   Бэкапы: `~/.music_player/backup-*/`.
@@ -175,6 +178,12 @@ md5sum "$HOME/.music_player/library.json"
 
 ## Грабли и решения
 
+- **Установленный бинарник не обновляется сам**: wofi/меню запускают
+  `~/.local/bin/pixelplayer` (onefile), а не исходники из репозитория.
+  После изменений UI нужно пересобрать (`PyInstaller`), выполнить
+  `install.sh` и убедиться, что дата/размер/`md5` бинарника новые.
+  Иначе открывается старая версия интерфейса. Старый запущенный
+  экземпляр тоже держит старое окно/MPRIS — перед проверкой закрыть.
 - **Поиск**: у «Библиотеки» и SoundCloud отдельные запросы
   (`self._queries = {False: "", True: ""}`); при переключении вкладки
   поле восстанавливается через `blockSignals`, `_filter` берётся из
