@@ -1,6 +1,6 @@
 # Pixel Player
 
-**Version 1.3.0**
+**Version 1.4.0**
 
 A desktop music player for Windows and Linux, written in Python with PySide6
 and distributed as a single executable (no Python installation needed for end
@@ -21,17 +21,22 @@ It keeps the upstream Windows player and adds:
 - **Separate search per mode** — a SoundCloud query no longer leaks into the
   library filter when switching tabs.
 - **Material Design 3 interface** — semantic dark color roles (`surface`,
-  `surfaceContainer*`, `primary`/`secondary`/`error` families), shape,
-  spacing and type scales from a single `theme.py`; flat full-width top app
-  bar; a stretchable `surfaceContainerLow` player stage that removes the old
-  dark empty margins while keeping the player column centered at a readable
-  380–480 px; artwork/metadata directly on the stage; wave + controls in one
-  tonal `surfaceContainer` dock; adaptive `surfaceContainer` library panel
-  (300–380 px). Play is the only filled button, prev/next are tonal icon
-  buttons, shuffle/repeat are checkable state icons. Settings use M3
-  switches, accessible focus rings, 48 px targets, keyboard seeking on the
-  wave (←/→ 5 s, Home/End), loading/error/empty list states with retry, and
-  honor reduced-motion preferences.
+  `surfaceContainer*`, `primary`/`secondary`/`tertiary`/`error` families),
+  shape, spacing and type scales from a single `theme.py`; flat full-width
+  top app bar; a stretchable `surfaceContainerLow` player stage that removes
+  the old dark empty margins while keeping the player column centered at a
+  readable 380–480 px; artwork/metadata directly on the stage with a
+  headline track title and accent current time; wave + controls in one tonal
+  `surfaceContainer` dock; adaptive `surfaceContainerLow` library panel
+  (300–380 px). The right column uses a borderless tonal segmented capsule,
+  a filled search field with focus ring, a chip-style track counter and
+  two-line track rows (title/artist) over a selection highlight. Play is
+  the only filled button, prev/next are tonal icon buttons, shuffle/repeat
+  are checkable state icons, and secondary actions such as Settings and
+  wave reset use outlined buttons. Settings use M3 switches, accessible
+  focus rings, 48 px targets, keyboard seeking on the wave (←/→ 5 s,
+  Home/End), loading/error/empty list states with retry, and honor
+  reduced-motion preferences.
 - **Live wave tuning** — a "Волна" section in settings adjusts wave speed,
   stroke width, amplitude and wavelength in real time; the extended ranges
   allow a large, slow, smooth sine (up to 800 px wavelength, 32 px

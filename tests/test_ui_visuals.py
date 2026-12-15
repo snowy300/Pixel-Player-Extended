@@ -182,7 +182,7 @@ class WaveVisualsTest(unittest.TestCase):
         w.resize(320, 38)
         pm = w.grab()
         self.assertFalse(pm.isNull())
-        self.assertEqual(COLORS["on_surface"], "#E6E1E6")
+        self.assertEqual(COLORS["on_surface"], "#EDEBF4")
 
 
 @unittest.skipUnless(HAVE_QT, "не установлен PySide6")
@@ -318,7 +318,7 @@ class AccentButtonsTest(unittest.TestCase):
         # Подложка сцены растягивается, секции прозрачны, док — один слой.
         self.assertIn(COLORS["surface_container_low"], rule("#PlayerStage"))
         self.assertIn(COLORS["surface_container"], rule("#DockSurface"))
-        self.assertIn(COLORS["surface_container"], rule("#SidePanel"))
+        self.assertIn(COLORS["surface_container_low"], rule("#SidePanel"))
         group = qss[qss.index(
             "#MediaSurface, #ProgressSurface, #ControlSurface {"):]
         group = group[:group.index("}")]
@@ -411,6 +411,10 @@ class AccentButtonsTest(unittest.TestCase):
             self.assertEqual((btn.width(), btn.height()), (48, 48))
         self.assertTrue(dr.wave_reset_btn.accessibleName())
         self.assertTrue(dr.custom_btn.accessibleName())
+        self.assertEqual(dr.wave_reset_btn.objectName(), "OutlinedButton")
+        self.assertEqual(dr.custom_btn.objectName(), "OutlinedButton")
+        self.assertEqual(self.win.side_panel.settings_btn.objectName(),
+                         "OutlinedButton")
         self.assertTrue(dr._panel.maximumWidth() <= 400)
 
     def test_empty_loading_and_error_states(self):
@@ -638,6 +642,8 @@ class M3TokensTest(unittest.TestCase):
             ("on_primary", "primary"),
             ("on_secondary_container", "secondary_container"),
             ("on_primary_container", "primary_container"),
+            ("on_tertiary_container", "tertiary_container"),
+            ("on_surface", "surface_container_high"),
             ("error", "surface"),
             ("on_error_container", "error_container"),
             ("disabled_text", "disabled_container"),
@@ -657,8 +663,9 @@ class M3TokensTest(unittest.TestCase):
                      "surface_container_highest", "on_surface",
                      "on_surface_variant", "outline", "outline_variant",
                      "primary", "on_primary", "primary_container",
-                     "secondary_container", "error", "error_container",
-                     "disabled_text"):
+                     "secondary_container", "tertiary", "on_tertiary",
+                     "tertiary_container", "on_tertiary_container",
+                     "error", "error_container", "disabled_text"):
             self.assertIn(role, theme.COLORS)
         self.assertEqual(
             [theme.SHAPE[k] for k in ("extra_small", "small", "medium",

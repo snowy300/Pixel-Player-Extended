@@ -16,38 +16,45 @@ from PySide6.QtWidgets import QProxyStyle, QStyle
 # Цветовые роли M3 (тёмная схема, нейтральный сине-серый + акцент primary)
 # ---------------------------------------------------------------------------
 COLORS = {
-    # Surface family: иерархия строится тональностью, а не рамками.
-    "surface": "#121318",
-    "surface_dim": "#0E0F13",
-    "surface_bright": "#38393F",
-    "surface_container_lowest": "#0D0E12",
-    "surface_container_low": "#1A1B21",
-    "surface_container": "#1E1F26",
-    "surface_container_high": "#292A31",
-    "surface_container_highest": "#34353D",
-    "on_surface": "#E6E1E6",
-    "on_surface_variant": "#C5C4D0",
-    "outline": "#8F909A",
-    "outline_variant": "#44464F",
+    # Surface family: холодный сине-графитовый тон, иерархия строится
+    # тональностью. SurfaceContainerLow — сцена и панель списка,
+    # SurfaceContainer (Default) — док плеера и поля, High — шторка/меню.
+    "surface": "#0E1118",
+    "surface_dim": "#0A0D13",
+    "surface_bright": "#3E4B66",
+    "surface_container_lowest": "#090C12",
+    "surface_container_low": "#151B26",
+    "surface_container": "#1D2636",
+    "surface_container_high": "#283449",
+    "surface_container_highest": "#35435C",
+    "on_surface": "#EDEBF4",
+    "on_surface_variant": "#C9C8DA",
+    "outline": "#9196AB",
+    "outline_variant": "#454F66",
     "scrim": "#000000",
-    "inverse_surface": "#E6E1E6",
-    "inverse_on_surface": "#2F3036",
+    "inverse_surface": "#EDEBF4",
+    "inverse_on_surface": "#2C3040",
 
     # Primary / container (пересчитываются в set_accent под выбранный акцент).
     "primary": "#8AB4F8",
     "on_primary": "#062E6F",
-    "primary_container": "#35414F",
-    "on_primary_container": "#CADDFC",
+    "primary_container": "#45597B",
+    "on_primary_container": "#E5EEFD",
     "primary_dim": "#6382B3",
     "primary_hover": "#9BC0FA",
     "primary_pressed": "#7A9EDB",
 
-    # Secondary / container: спокойные вторичные акценты (тональные кнопки,
-    # выбранные строки, сегментированные переключатели).
-    "secondary": "#BCC7DC",
-    "on_secondary": "#263141",
-    "secondary_container": "#3C4758",
-    "on_secondary_container": "#D8E3F8",
+    # Secondary / container: выбранные сегменты, строки и тональные кнопки.
+    "secondary": "#BDC8E4",
+    "on_secondary": "#1D2942",
+    "secondary_container": "#364766",
+    "on_secondary_container": "#DDE6FF",
+
+    # Tertiary family: дополнительный выразительный акцент схемы.
+    "tertiary": "#F2B8CC",
+    "on_tertiary": "#4D102C",
+    "tertiary_container": "#5C2B45",
+    "on_tertiary_container": "#FFD8E5",
 
     # Error family: только для ошибок и деструктивных действий.
     "error": "#FFB4AB",
@@ -56,9 +63,9 @@ COLORS = {
     "on_error_container": "#FFDAD6",
 
     # Состояния и служебные роли.
-    "disabled_text": "#96959D",
-    "disabled_container": "#2A2B31",
-    "wave_idle": "#8A8D9E",
+    "disabled_text": "#A0A2B3",
+    "disabled_container": "#272E3D",
+    "wave_idle": "#8792AD",
 }
 
 # Совместимые алиасы для существующего кода/тестов (не использовать в новых
@@ -104,6 +111,7 @@ SPACE = {
 # Типографические роли M3: (размер px, насыщенность).
 TYPE = {
     "display_small": (30, 600),
+    "headline_medium": (28, 600),
     "headline_small": (24, 600),
     "title_large": (20, 600),
     "title_medium": (16, 500),
@@ -197,9 +205,10 @@ def set_accent(primary, on_primary):
     COLORS["primary_dim"] = darken(primary, 0.72)
     COLORS["primary_hover"] = lighten(primary, 0.14)
     COLORS["primary_pressed"] = darken(primary, 0.86)
-    # Контейнер строится от поверхности, а не от старого чёрного фона.
-    COLORS["primary_container"] = blend(primary, COLORS["surface"], 0.72)
-    COLORS["on_primary_container"] = lighten(primary, 0.62)
+    # Контейнер заметно окрашен акцентом, но остаётся тёмным тоном;
+    # текст на нём — светлый оттенок того же акцента.
+    COLORS["primary_container"] = blend(primary, COLORS["surface"], 0.56)
+    COLORS["on_primary_container"] = lighten(primary, 0.78)
 
 
 def on_color_for(primary):
@@ -279,9 +288,11 @@ def build_qss():
     primary_hover = c["primary_hover"]
     primary_pressed = c["primary_pressed"]
     tonal_hover = lighten(c["secondary_container"], 0.08)
-    tonal_pressed = darken(c["secondary_container"], 0.84)
-    icon_hover = lighten(c["surface_container"], 0.08)
-    icon_pressed = darken(c["surface_container"], 0.82)
+    tonal_pressed = darken(c["secondary_container"], 0.86)
+    primary_container_hover = lighten(c["primary_container"], 0.08)
+    primary_container_pressed = darken(c["primary_container"], 0.86)
+    icon_hover = c["surface_container_high"]
+    icon_pressed = c["surface_container_highest"]
     err_hover = lighten(c["error_container"], 0.08)
     err_pressed = darken(c["error_container"], 0.84)
     scrim = rgba(c["scrim"], 0.58)
@@ -318,7 +329,7 @@ QLabel {{ background: transparent; }}
 #PlayerStage {{
     background: {c['surface_container_low']};
     border: none;
-    border-radius: {s['large']}px;
+    border-radius: {s['extra_large']}px;
 }}
 #PlayerPanel {{ background: transparent; border: none; }}
 /* Секции плеера живут на общей подложке: без вложенных карточек. */
@@ -331,15 +342,15 @@ QLabel {{ background: transparent; }}
 #DockSurface {{
     background: {c['surface_container']};
     border: none;
-    border-radius: {s['large']}px;
+    border-radius: {s['extra_large']}px;
 }}
 #WaveProgress {{ background: transparent; }}
 
-/* ---------- Боковая панель: самостоятельный слой surfaceContainer ---------- */
+/* ---------- Боковая панель: тот же спокойный слой, что и сцена ---------- */
 #SidePanel {{
-    background: {c['surface_container']};
+    background: {c['surface_container_low']};
     border: none;
-    border-radius: {s['large']}px;
+    border-radius: {s['extra_large']}px;
 }}
 #SideHeader {{ background: transparent; }}
 
@@ -348,7 +359,7 @@ QLabel {{ background: transparent; }}
     background: transparent;
     color: {c['primary']};
     border: 2px solid transparent;
-    border-radius: {s['medium']}px;
+    border-radius: {s['large']}px;
     padding: 8px 12px;
     min-height: 24px;
     text-align: left;
@@ -367,8 +378,8 @@ QLabel {{ background: transparent; }}
     background: {c['surface_container_high']};
     border: none;
     border-left: 1px solid {c['outline_variant']};
-    border-top-left-radius: {s['large']}px;
-    border-bottom-left-radius: {s['large']}px;
+    border-top-left-radius: {s['extra_large']}px;
+    border-bottom-left-radius: {s['extra_large']}px;
 }}
 #DrawerScroll, #DrawerViewport, #DrawerContent {{
     background: transparent;
@@ -379,7 +390,7 @@ QLabel {{ background: transparent; }}
 /* ---------- Типографика (семантические роли M3) ---------- */
 #TitleLabel {{
     color: {c['on_surface']};
-    {_type('headline_small')}
+    {_type('headline_medium')}
 }}
 #ArtistLabel {{
     color: {c['on_surface_variant']};
@@ -393,12 +404,38 @@ QLabel {{ background: transparent; }}
     color: {c['on_surface_variant']};
     {_type('label_medium')}
 }}
+#CurTime {{
+    color: {c['primary']};
+    font-size: {TYPE['label_large'][0]}px;
+    font-weight: 600;
+}}
+#TotalTime, #VolumeValue {{
+    color: {c['on_surface_variant']};
+    {_type('label_large')}
+}}
+#CountLabel {{
+    background: {c['secondary_container']};
+    color: {c['on_secondary_container']};
+    border-radius: {s['medium']}px;
+    padding: 3px 10px;
+    font-size: {TYPE['label_medium'][0]}px;
+    font-weight: 600;
+}}
+#TrackTitle {{
+    color: {c['on_surface']};
+    {_type('title_small')}
+}}
+#TrackArtist {{
+    color: {c['on_surface_variant']};
+    {_type('body_small')}
+}}
+#TrackCover {{ background: transparent; }}
 
 /* ---------- Кнопки ---------- */
-/* Форма кнопок — medium (12 px), не «всё в пилюлях». */
+/* Единая выразительная форма: скруглённый прямоугольник large (16 px). */
 QPushButton {{
     border: 2px solid transparent;
-    border-radius: {s['medium']}px;
+    border-radius: {s['large']}px;
     padding: 10px 20px;
     font-size: {TYPE['label_large'][0]}px;
     font-weight: {TYPE['label_large'][1]};
@@ -409,7 +446,7 @@ QPushButton:hover {{ background: {icon_hover}; }}
 QPushButton:pressed {{ background: {icon_pressed}; }}
 QPushButton:focus {{ border: 2px solid {c['primary']}; }}
 QPushButton:disabled {{
-    background: {c['disabled_container']};
+    background: transparent;
     color: {c['disabled_text']};
     border-color: transparent;
 }}
@@ -418,6 +455,7 @@ QPushButton:disabled {{
     background: {c['primary']};
     color: {c['on_primary']};
     border-color: {c['primary']};
+    border-radius: {s['large']}px;
     min-height: 24px;
 }}
 #PrimaryButton:hover {{ background: {primary_hover}; border-color: {primary_hover}; }}
@@ -433,6 +471,7 @@ QPushButton:disabled {{
     background: {c['secondary_container']};
     color: {c['on_secondary_container']};
     border-color: {c['secondary_container']};
+    border-radius: {s['large']}px;
     min-height: 24px;
 }}
 #TonalButton:hover {{ background: {tonal_hover}; border-color: {tonal_hover}; }}
@@ -444,15 +483,41 @@ QPushButton:disabled {{
     border-color: transparent;
 }}
 
+/* Вторичное действие без тяжёлой заливки: тонкая обводка + tonal hover. */
+#OutlinedButton {{
+    background: transparent;
+    color: {c['on_surface']};
+    border: 1px solid {c['outline']};
+    border-radius: {s['large']}px;
+    min-height: 24px;
+}}
+#OutlinedButton:hover {{
+    background: {c['surface_container_high']};
+    border-color: {c['primary']};
+}}
+#OutlinedButton:pressed {{ background: {c['surface_container_highest']}; }}
+#OutlinedButton:focus {{ border: 2px solid {c['primary']}; }}
+#OutlinedButton:disabled {{
+    background: transparent;
+    color: {c['disabled_text']};
+    border-color: {c['outline_variant']};
+}}
+
 #DangerButton {{
     background: {c['error_container']};
     color: {c['on_error_container']};
     border-color: {c['error_container']};
+    border-radius: {s['large']}px;
     min-height: 24px;
 }}
 #DangerButton:hover {{ background: {err_hover}; border-color: {err_hover}; }}
 #DangerButton:pressed {{ background: {err_pressed}; border-color: {err_pressed}; }}
 #DangerButton:focus {{ border: 2px solid {c['on_error_container']}; }}
+#DangerButton:disabled {{
+    background: {c['disabled_container']};
+    color: {c['disabled_text']};
+    border-color: transparent;
+}}
 
 /* Иконочные кнопки: квадрат 48+ px, форма medium. */
 #IconButton, #BareButton {{
@@ -492,9 +557,19 @@ QPushButton:disabled {{
     border-radius: {s['medium']}px;
     padding: 0;
 }}
-#IconButtonActive:hover {{ background: {lighten(c['primary_container'], 0.08)}; }}
-#IconButtonActive:pressed {{ background: {darken(c['primary_container'], 0.85)}; }}
+#IconButtonActive:hover {{
+    background: {primary_container_hover};
+    border-color: {primary_hover};
+}}
+#IconButtonActive:pressed {{
+    background: {primary_container_pressed};
+    border-color: {primary_pressed};
+}}
 #IconButtonActive:focus {{ border: 2px solid {c['on_primary_container']}; }}
+#IconButtonActive:disabled {{
+    background: {c['disabled_container']};
+    border-color: transparent;
+}}
 
 /* Play: единственная filled-кнопка в группе (акцентный режим). */
 #AccentFab {{
@@ -526,30 +601,35 @@ QPushButton:disabled {{
     border-color: transparent;
 }}
 
-/* ---------- Сегментированный переключатель «Библиотека / SoundCloud» ---------- */
+/* ---------- Сегментированный переключатель «Библиотека / SoundCloud» ----------
+   Тональная капсула без внешней рамки; выбранный сегмент — secondaryContainer. */
 #SegmentedControl {{
-    background: transparent;
-    border: 1px solid {c['outline']};
-    border-radius: {s['medium']}px;
+    background: {c['surface_container']};
+    border: none;
+    border-radius: {s['extra_large']}px;
 }}
 #SegBtn {{
     background: transparent;
     color: {c['on_surface_variant']};
     border: 2px solid transparent;
-    border-radius: {s['small']}px;
+    border-radius: {s['extra_large']}px;
     padding: 6px 12px;
     {_type('label_large')}
 }}
-#SegBtn:hover {{ background: {icon_hover}; color: {c['on_surface']}; }}
-#SegBtn:pressed {{ background: {icon_pressed}; }}
+#SegBtn:hover {{ background: {c['surface_container_high']}; color: {c['on_surface']}; }}
+#SegBtn:pressed {{ background: {c['surface_container_highest']}; }}
 #SegBtn:focus {{ border: 2px solid {c['primary']}; }}
 #SegBtn:checked {{
     background: {c['secondary_container']};
     color: {c['on_secondary_container']};
     border-color: transparent;
+    font-weight: 600;
 }}
+#SegBtn:checked:hover {{ background: {tonal_hover}; }}
+#SegBtn:checked:pressed {{ background: {tonal_pressed}; }}
 #SegBtn:checked:focus {{ border: 2px solid {c['on_secondary_container']}; }}
-#SegBtn:disabled {{ color: {c['disabled_text']}; }}
+#SegBtn:disabled,
+#SegBtn:checked:disabled {{ color: {c['disabled_text']}; }}
 
 
 /* ---------- CheckBox ---------- */
@@ -605,55 +685,62 @@ QSlider::groove:horizontal:disabled {{ background: {c['outline_variant']}; }}
 /* ---------- Список треков ---------- */
 QListWidget {{
     background: transparent;
-    border: none;
+    border: 2px solid transparent;
+    border-radius: {s['large']}px;
     outline: none;
     padding: 2px;
 }}
+QListWidget:focus {{ border-color: {c['primary']}; }}
 QListWidget::item {{
-    padding: 10px;
-    border: 1px solid transparent;
-    border-radius: {s['medium']}px;
+    padding: 2px;
+    border: none;
+    border-radius: {s['large']}px;
     color: {c['on_surface']};
     margin: 2px 0;
     background: transparent;
 }}
-QListWidget::item:hover {{ background: {c['surface_container_high']}; }}
+QListWidget::item:hover {{ background: {c['surface_container']}; }}
 QListWidget::item:selected {{
     background: {c['secondary_container']};
     color: {c['on_secondary_container']};
-    border: 1px solid {c['primary']};
-    font-weight: 600;
+    border: none;
 }}
+QListWidget::item:selected:hover {{ background: {tonal_hover}; }}
 QListWidget::item:disabled {{
-    padding: 16px 10px;
+    padding: 4px 2px;
 }}
 #ListHint, #ListHintError {{
-    background: transparent;
-    border-radius: {s['small']}px;
-    padding: 0;
+    border-radius: {s['large']}px;
+    padding: 12px 14px;
     font-size: {TYPE['body_medium'][0]}px;
     font-weight: {TYPE['body_medium'][1]};
 }}
-#ListHint {{ color: {c['on_surface_variant']}; }}
+#ListHint {{
+    color: {c['on_surface_variant']};
+    background: {rgba(c['on_surface'], 0.05)};
+}}
 #ListHintError {{
     color: {c['error']};
-    background: {rgba(c['error'], 0.10)};
+    background: {rgba(c['error'], 0.12)};
 }}
 
 /* ---------- LineEdit (поиск, поля диалога) ---------- */
 QLineEdit {{
-    background: {c['surface_container_high']};
-    border: 1px solid {c['outline_variant']};
-    border-radius: {s['medium']}px;
-    padding: 10px 12px;
+    background: {c['surface_container']};
+    border: 2px solid transparent;
+    border-radius: {s['extra_large']}px;
+    padding: 10px 16px;
     min-height: 24px;
     color: {c['on_surface']};
     placeholder-text-color: {c['on_surface_variant']};
     selection-background-color: {c['primary']};
     selection-color: {c['on_primary']};
 }}
-QLineEdit:hover {{ border-color: {c['outline']}; }}
-QLineEdit:focus {{ border: 2px solid {c['primary']}; padding: 9px 11px; }}
+QLineEdit:hover {{ background: {c['surface_container_high']}; }}
+QLineEdit:focus {{
+    background: {c['surface_container_high']};
+    border: 2px solid {c['primary']};
+}}
 QLineEdit:disabled {{
     background: {c['disabled_container']};
     color: {c['disabled_text']};
@@ -669,6 +756,7 @@ QLineEdit:disabled {{
     min-height: 4px;
 }}
 #ScProgress::chunk {{ background: {c['primary']}; border-radius: 2px; }}
+#ScProgress:disabled {{ background: {c['outline_variant']}; }}
 
 /* ---------- Menu (контекстное) ---------- */
 QMenu {{

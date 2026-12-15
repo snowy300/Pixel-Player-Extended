@@ -379,7 +379,7 @@ class SettingsDrawer(QDialog):
             self._wave_value_labels[key] = val
 
         self.wave_reset_btn = QPushButton("  Сбросить волну")
-        self.wave_reset_btn.setObjectName("TonalButton")
+        self.wave_reset_btn.setObjectName("OutlinedButton")
         self.wave_reset_btn.setToolTip(
             "Вернуть заводские параметры волны"
         )
@@ -409,7 +409,7 @@ class SettingsDrawer(QDialog):
 
         # --- своя палитра: любой цвет через QColorDialog ---
         self.custom_btn = QPushButton("  Палитра…")
-        self.custom_btn.setObjectName("TonalButton")
+        self.custom_btn.setObjectName("OutlinedButton")
         self.custom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.custom_btn.setToolTip("Открыть палитру и выбрать любой цвет")
         self.custom_btn.setAccessibleName("Открыть палитру произвольного цвета")
@@ -507,7 +507,7 @@ class SettingsDrawer(QDialog):
             self.custom_btn.setStyleSheet(
                 f"background: {bg}; color: {fg}; "
                 f"border: 3px solid {edge}; "
-                f"border-radius: {SHAPE['medium']}px; padding: 10px 18px; "
+                f"border-radius: {SHAPE['large']}px; padding: 10px 18px; "
                 f"font-weight: 600;"
             )
         else:

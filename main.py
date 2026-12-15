@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel, QPushButton, QSlider, QListWidget, QListWidgetItem,
     QFrame, QFileDialog, QMessageBox, QStyle, QDialog,
     QMenu, QSizePolicy, QLineEdit, QCheckBox, QProgressBar,
+    QStyledItemDelegate,
 )
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 
@@ -82,7 +83,7 @@ def _add_list_hint(listw, text, width, error=False):
         int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft),
         text,
     )
-    height = max(56, br.height() + 30)
+    height = max(64, br.height() + 40)
     # Текст рисует только QLabel-виджет; пустой item не даёт двойного
     # наложения текста под прозрачной подложкой.
     it = QListWidgetItem("")
@@ -94,7 +95,7 @@ def _add_list_hint(listw, text, width, error=False):
     lbl.setWordWrap(True)
     lbl.setAlignment(Qt.AlignmentFlag.AlignLeft
                      | Qt.AlignmentFlag.AlignVCenter)
-    lbl.setContentsMargins(8, 8, 8, 8)
+    lbl.setContentsMargins(0, 0, 0, 0)
     lbl.setAccessibleName(text)
     lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
     listw.setItemWidget(it, lbl)
@@ -314,9 +315,11 @@ class PlayerPanel(QFrame):
         time_row = QHBoxLayout()
         time_row.setContentsMargins(2, 0, 2, 0)
         self.cur_time = QLabel("0:00")
-        self.cur_time.setObjectName("SecondaryLabel")
+        self.cur_time.setObjectName("CurTime")
+        self.cur_time.setAccessibleName("Текущее время")
         self.total_time = QLabel("0:00")
-        self.total_time.setObjectName("SecondaryLabel")
+        self.total_time.setObjectName("TotalTime")
+        self.total_time.setAccessibleName("Общая длительность")
         time_row.addWidget(self.cur_time)
         time_row.addStretch(1)
         time_row.addWidget(self.total_time)
@@ -404,7 +407,7 @@ class PlayerPanel(QFrame):
         self.vol_slider.setAccessibleName("Громкость")
         vol.addWidget(self.vol_slider)
         self.vol_val = QLabel("70")
-        self.vol_val.setObjectName("SecondaryLabel")
+        self.vol_val.setObjectName("VolumeValue")
         self.vol_val.setFixedWidth(34)
         self.vol_val.setAlignment(Qt.AlignmentFlag.AlignRight
                                   | Qt.AlignmentFlag.AlignVCenter)
@@ -570,6 +573,119 @@ class PlayerPanel(QFrame):
         self.total_time.setText(fmt_time(total_ms))
 
 
+class ElidedLabel(QLabel):
+    """Однострочная подпись с многоточием и семантическим цветом роли.
+
+    Нужна для строк списка: название и исполнитель — разные типороли,
+    а длинный текст обрезается по фактической ширине панели.
+    """
+
+    def __init__(self, text="", role="on_surface", height=22, parent=None):
+        super().__init__(parent)
+        self._full_text = str(text or "")
+        self._role = role
+        self._selected = False
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,
+                           QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(height)
+        self.setMinimumWidth(0)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAccessibleName(self._full_text)
+
+    def text(self):
+        return self._full_text
+
+    def setText(self, text):
+        self._full_text = str(text or "")
+        self.setAccessibleName(self._full_text)
+        self.update()
+
+    def set_selected(self, selected):
+        self._selected = bool(selected)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        font = self.font()
+        if self._role == "on_surface":
+            font.setWeight(QFont.Weight.DemiBold if self._selected
+                           else QFont.Weight.Medium)
+        else:
+            font.setWeight(QFont.Weight.Medium if self._selected
+                           else QFont.Weight.Normal)
+        p.setFont(font)
+        color = (COLORS["on_secondary_container"] if self._selected
+                 else COLORS[self._role])
+        p.setPen(QColor(color))
+        elided = p.fontMetrics().elidedText(
+            self._full_text, Qt.TextElideMode.ElideRight, max(0, self.width()))
+        p.drawText(self.rect(),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   elided)
+        p.end()
+
+
+class TrackRow(QWidget):
+    """Строка трека: обложка + название + исполнитель.
+
+    Рисуется поверх стандартной подложки QListWidget (hover/selected
+    даёт QSS), поэтому сама строка прозрачна и не перехватывает мышь.
+    """
+
+    def __init__(self, title, artist, cover_pm, cover_size, parent=None):
+        super().__init__(parent)
+        self.setObjectName("TrackRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(SPACE["sm"], 0, SPACE["sm"], 0)
+        lay.setSpacing(SPACE["md"])
+
+        self.cover_lbl = QLabel()
+        self.cover_lbl.setObjectName("TrackCover")
+        self.cover_lbl.setFixedSize(cover_size, cover_size)
+        self.cover_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cover_lbl.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.cover_lbl.setPixmap(cover_pm)
+        lay.addWidget(self.cover_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(2)
+        self.title_lbl = ElidedLabel(title, "on_surface", 22)
+        self.title_lbl.setObjectName("TrackTitle")
+        self.artist_lbl = ElidedLabel(artist, "on_surface_variant", 18)
+        self.artist_lbl.setObjectName("TrackArtist")
+        text_col.addStretch(1)
+        text_col.addWidget(self.title_lbl)
+        text_col.addWidget(self.artist_lbl)
+        text_col.addStretch(1)
+        lay.addLayout(text_col, 1)
+
+    def set_cover(self, pm):
+        self.cover_lbl.setPixmap(pm)
+
+    def set_selected(self, selected):
+        selected = bool(selected)
+        self.title_lbl.set_selected(selected)
+        self.artist_lbl.set_selected(selected)
+
+
+class TrackRowDelegate(QStyledItemDelegate):
+    """Делегат списка: рисует только подложку, текст даёт TrackRow.
+
+    Текст QListWidgetItem сохраняется для доступности и fallback-поиска,
+    но не дублируется под кастомной строкой.
+    """
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = ""
+        option.icon = QIcon()
+        option.features &= ~option.ViewItemFeature.HasDisplay
+
+
 class SidePanel(QFrame):
     """Боковая панель: список треков + добавление/настройки внизу."""
 
@@ -588,7 +704,9 @@ class SidePanel(QFrame):
         head_row.addWidget(head)
         head_row.addStretch(1)
         self.count_lbl = QLabel("0")
-        self.count_lbl.setObjectName("SecondaryLabel")
+        self.count_lbl.setObjectName("CountLabel")
+        self.count_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.count_lbl.setMinimumWidth(32)
         self.count_lbl.setAccessibleName("Количество треков")
         head_row.addWidget(self.count_lbl)
         vbox.addLayout(head_row)
@@ -597,8 +715,8 @@ class SidePanel(QFrame):
         seg_wrap = QFrame()
         seg_wrap.setObjectName("SegmentedControl")
         seg_row = QHBoxLayout(seg_wrap)
-        seg_row.setContentsMargins(2, 2, 2, 2)
-        seg_row.setSpacing(2)
+        seg_row.setContentsMargins(4, 4, 4, 4)
+        seg_row.setSpacing(4)
         self.seg_lib = QPushButton("Библиотека")
         self.seg_sc = QPushButton("SoundCloud")
         for b in (self.seg_lib, self.seg_sc):
@@ -625,6 +743,7 @@ class SidePanel(QFrame):
         self.search_edit.setObjectName("SearchEdit")
         self.search_edit.setToolTip("Фильтровать список по названию или автору")
         self.search_edit.setAccessibleName("Поиск по трекам")
+        self.search_edit.setMinimumHeight(48)
         vbox.addWidget(self.search_edit)
 
         # Линейный индикатор загрузки SoundCloud (indeterminate).
@@ -651,6 +770,7 @@ class SidePanel(QFrame):
         # Без явного iconSize Qt уменьшает обложки до стилевых ~32px,
         # поэтому они были еле видны даже при крупном pixmap'е.
         self.listw.setIconSize(QSize(cover_size, cover_size))
+        self.listw.setItemDelegate(TrackRowDelegate(self.listw))
         self.listw.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         # Длинные подсказки/названия не должны порождать горизонтальный скроллбар
         self.listw.setHorizontalScrollBarPolicy(
@@ -670,8 +790,8 @@ class SidePanel(QFrame):
         vbox.addWidget(self.add_btn)
 
         self.settings_btn = QPushButton("  Настройки")
-        self.settings_btn.setObjectName("TonalButton")
-        self.settings_btn.setIcon(icon_gear(COLORS["on_secondary_container"], 20))
+        self.settings_btn.setObjectName("OutlinedButton")
+        self.settings_btn.setIcon(icon_gear(COLORS["on_surface_variant"], 20))
         self.settings_btn.setIconSize(QSize(20, 20))
         self.settings_btn.setToolTip("Открыть настройки")
         self.settings_btn.setAccessibleName("Открыть настройки")
@@ -739,6 +859,7 @@ class MainWindow(QMainWindow):
         self._sc_save_track = None
         self.side_visible = True
         self.side_width = 360
+        self._selected_row = -1
         self._drawer = None
         self._resume_after_seek = False
 
@@ -793,6 +914,7 @@ class MainWindow(QMainWindow):
         stage_layout = QHBoxLayout(self.player_stage)
         stage_layout.setContentsMargins(SPACE["xl"], 20, SPACE["xl"], 20)
         stage_layout.setSpacing(0)
+        self._stage_layout = stage_layout
         stage_layout.addStretch(1)
         stage_layout.addWidget(self.player_panel, 0)
         stage_layout.addStretch(1)
@@ -847,6 +969,7 @@ class MainWindow(QMainWindow):
         sp.add_btn.clicked.connect(self._add_tracks)
         sp.settings_btn.clicked.connect(self._open_settings)
         sp.listw.itemDoubleClicked.connect(self._on_double_click)
+        sp.listw.currentRowChanged.connect(self._on_list_row_changed)
         sp.listw.customContextMenuRequested.connect(self._context_menu)
         sp.search_edit.textChanged.connect(self._on_search)
         sp.seg_lib.clicked.connect(lambda: self._set_sc_mode(False))
@@ -957,6 +1080,11 @@ class MainWindow(QMainWindow):
         else:
             self.side_panel.hide()
             self.side_panel.setFixedWidth(0)
+        # На невысоком окне чуть поджимаем вертикальные поля сцены,
+        # чтобы обложка и док управления помещались без тесноты.
+        pad = 16 if self.height() < 800 else 20
+        self._stage_layout.setContentsMargins(
+            SPACE["xl"], pad, SPACE["xl"], pad)
         self._update_player_column_width()
 
     def resizeEvent(self, event):
@@ -1000,6 +1128,34 @@ class MainWindow(QMainWindow):
         self._update_adaptive_layout()
 
     # ================= Список =================
+    def _on_list_row_changed(self, row):
+        """Синхронизировать выделение с кастомными строками списка."""
+        lw = self.side_panel.listw
+        for r in {self._selected_row, row}:
+            if 0 <= r < lw.count():
+                w = lw.itemWidget(lw.item(r))
+                if isinstance(w, TrackRow):
+                    w.set_selected(r == row)
+        self._selected_row = row
+
+    def _add_track_item(self, lw, title, artist, cover_pm, suffix=""):
+        """Добавить строку трека с раздельными типоролями названия/автора."""
+        title = str(title or "—")
+        artist = str(artist or "—")
+        # Текст элемента сохраняем для доступности и fallback-поиска по
+        # списку; визуально его заменяет TrackRow с раздельными ролями.
+        it = QListWidgetItem(self._track_item_text(title, artist, suffix))
+        it.setData(Qt.ItemDataRole.AccessibleTextRole,
+                   f"{title}, {artist}{suffix}")
+        it.setSizeHint(QSize(0, self.row_height))
+        f = it.font()
+        f.setPointSize(TRACK_ITEM_FONT_PT)
+        it.setFont(f)
+        lw.addItem(it)
+        row = TrackRow(title, artist + suffix, cover_pm, self.cover_size)
+        lw.setItemWidget(it, row)
+        return it, row
+
     def _on_search(self, text):
         """Поиск: в библиотеке — фильтр, в SoundCloud — запрос к API.
 
@@ -1111,6 +1267,7 @@ class MainWindow(QMainWindow):
         """Заполняет список результатами SoundCloud (или подсказкой)."""
         sp = self.side_panel
         lw = sp.listw
+        self._selected_row = -1
         lw.clear()
         sp.sc_progress.setVisible(self._sc_loading)
         sp.retry_btn.setVisible(bool(self._sc_error))
@@ -1148,17 +1305,11 @@ class MainWindow(QMainWindow):
             return
         for t in self._sc_results:
             dur = fmt_time(t.get("duration") or 0)
-            it = QListWidgetItem(self._track_item_text(
-                t["title"], t.get("artist"), f" · {dur}"))
             art = self.sc.artwork_path(t)
             pm = load_cover(art, self.cover_size, TRACK_COVER_RADIUS) if art \
                 else placeholder(self.cover_size, TRACK_COVER_RADIUS)
-            it.setIcon(QIcon(pm))
-            it.setSizeHint(QSize(0, self.row_height))
-            f = it.font()
-            f.setPointSize(TRACK_ITEM_FONT_PT)
-            it.setFont(f)
-            lw.addItem(it)
+            self._add_track_item(
+                lw, t["title"], t.get("artist"), pm, f" · {dur}")
         sp.count_lbl.setText(str(len(self._sc_results)))
         self.player_panel.set_transport_enabled(True)
         self.player_panel.set_play_enabled(has_source)
@@ -1167,6 +1318,7 @@ class MainWindow(QMainWindow):
                 if t.get("id") == self._sc_current.get("id"):
                     lw.setCurrentRow(i)
                     break
+        self._on_list_row_changed(lw.currentRow())
 
     def _sc_index_of_current(self):
         if not (self._sc_active and self._sc_current):
@@ -1260,12 +1412,18 @@ class MainWindow(QMainWindow):
         if gen != self._sc_gen:
             return
         if self._sc_mode:
+            lw = self.side_panel.listw
             for i, t in enumerate(self._sc_results):
                 if str(t.get("id")) == str(tid):
-                    it = self.side_panel.listw.item(i)
+                    it = lw.item(i)
                     if it is not None:
-                        it.setIcon(QIcon(load_cover(
-                            path, self.cover_size, TRACK_COVER_RADIUS)))
+                        pm = load_cover(
+                            path, self.cover_size, TRACK_COVER_RADIUS)
+                        row = lw.itemWidget(it)
+                        if isinstance(row, TrackRow):
+                            row.set_cover(pm)
+                        else:
+                            it.setIcon(QIcon(pm))
                     break
         if self._sc_active and self._sc_current \
                 and str(self._sc_current.get("id")) == str(tid):
@@ -1344,6 +1502,7 @@ class MainWindow(QMainWindow):
     def _refresh_list(self, keep_current=True):
         sp = self.side_panel
         lw = sp.listw
+        self._selected_row = -1
         lw.clear()
         self._visible = []
         q = self._filter
@@ -1352,17 +1511,10 @@ class MainWindow(QMainWindow):
                     and q not in (t.get("artist") or "").lower():
                 continue
             self._visible.append(i)
-            it = QListWidgetItem(self._track_item_text(
-                t["title"], t.get("artist")))
             cover = t.get("cover")
             pm = load_cover(cover, self.cover_size, TRACK_COVER_RADIUS) if cover \
                 else placeholder(self.cover_size, TRACK_COVER_RADIUS)
-            it.setIcon(QIcon(pm))
-            it.setSizeHint(QSize(0, self.row_height))
-            f = it.font()
-            f.setPointSize(TRACK_ITEM_FONT_PT)
-            it.setFont(f)
-            lw.addItem(it)
+            self._add_track_item(lw, t["title"], t.get("artist"), pm)
         total = len(self.library.tracks)
         shown = len(self._visible)
         if not total:
@@ -1378,6 +1530,7 @@ class MainWindow(QMainWindow):
         sp.count_lbl.setText(f"{shown}/{total}" if q else str(total))
         if keep_current and self.current in self._visible:
             lw.setCurrentRow(self._visible.index(self.current))
+        self._on_list_row_changed(lw.currentRow())
         has_source = not self.player.source().isEmpty()
         self.player_panel.set_transport_enabled(total > 0)
         self.player_panel.set_play_enabled(total > 0 or has_source)
@@ -1979,7 +2132,7 @@ class MainWindow(QMainWindow):
         # кнопки боковой панели
         self.side_panel.add_btn.setIcon(icon_plus(COLORS["on_primary"], 18))
         self.side_panel.settings_btn.setIcon(
-            icon_gear(COLORS["on_secondary_container"], 20))
+            icon_gear(COLORS["on_surface_variant"], 20))
         self.side_panel.sync_seg_icons()
         self.side_panel.listw.update()
 
