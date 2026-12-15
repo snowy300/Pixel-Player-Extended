@@ -7,6 +7,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QStyle
 
+from theme import BRAND, COLORS
+
 
 def round_pixmap(pix, radius):
     if pix is None or pix.isNull():
@@ -25,10 +27,10 @@ def round_pixmap(pix, radius):
 
 def placeholder(size, radius=0):
     pm = QPixmap(size, size)
-    pm.fill(QColor("#2A2A33"))
+    pm.fill(QColor(COLORS["surface_container_high"]))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QColor("#7A7A88"))
+    p.setPen(QColor(COLORS["on_surface_variant"]))
     f = QFont("Segoe UI")
     f.setPixelSize(int(size * 0.42))
     p.setFont(f)
@@ -113,8 +115,9 @@ def _pen(color, w):
     return pen
 
 
-def icon_shuffle(color="#E3E3E8", size=26):
+def icon_shuffle(color=None, size=26):
     """Две пересекающиеся стрелки — режим случайного воспроизведения."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 26.0
     p.setPen(_pen(color, 2.4 * s))
@@ -139,8 +142,9 @@ def icon_shuffle(color="#E3E3E8", size=26):
     return QIcon(pm)
 
 
-def icon_plus(color="#FFFFFF", size=18):
+def icon_plus(color=None, size=18):
     """Жирный плюс — добавить трек."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 18.0
     p.setPen(_pen(color, 2.4 * s))
@@ -150,8 +154,9 @@ def icon_plus(color="#FFFFFF", size=18):
     return QIcon(pm)
 
 
-def icon_menu(color="#E3E3E8", size=24):
+def icon_menu(color=None, size=24):
     """Гамбургер — свернуть/развернуть боковую панель."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 24.0
     p.setPen(_pen(color, 2.2 * s))
@@ -161,8 +166,9 @@ def icon_menu(color="#E3E3E8", size=24):
     return QIcon(pm)
 
 
-def icon_trash(color="#E3E3E8", size=22):
+def icon_trash(color=None, size=22):
     """Корзина — удалить трек."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 22.0
     p.setPen(_pen(color, 1.9 * s))
@@ -185,8 +191,9 @@ def icon_trash(color="#E3E3E8", size=22):
     return QIcon(pm)
 
 
-def icon_gear(color="#E3E3E8", size=22):
+def icon_gear(color=None, size=22):
     """Настоящая шестерёнка — настройки."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 22.0
     cx = cy = 11 * s
@@ -224,8 +231,9 @@ def icon_gear(color="#E3E3E8", size=22):
     return QIcon(pm)
 
 
-def icon_speaker(color="#E3E3E8", size=20):
+def icon_speaker(color=None, size=20):
     """Динамик — громкость."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 20.0
     p.setPen(_pen(color, 1.8 * s))
@@ -246,8 +254,9 @@ def icon_speaker(color="#E3E3E8", size=20):
     return QIcon(pm)
 
 
-def icon_speaker_muted(color="#E3E3E8", size=20):
+def icon_speaker_muted(color=None, size=20):
     """Динамик с крестиком — звук выключен."""
+    color = color or COLORS["on_surface"]
     pm, p = _canvas(size)
     s = size / 20.0
     p.setPen(_pen(color, 1.8 * s))
@@ -278,10 +287,10 @@ def pixel_icon(size=256):
     s = size / 256.0
     W = 40 * s  # толщина штриха
 
-    BLUE = "#4285F4"
-    RED = "#EA4335"
-    YELLOW = "#FBBC05"
-    GREEN = "#34A853"
+    BLUE = BRAND["blue"]
+    RED = BRAND["red"]
+    YELLOW = BRAND["yellow"]
+    GREEN = BRAND["green"]
 
     # --- ствол (синий) ---
     p.setPen(_pen(BLUE, W))

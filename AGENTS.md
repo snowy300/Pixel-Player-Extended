@@ -26,16 +26,17 @@
 - `fork/main`: Linux/MPRIS + Rust + README «This fork» + тот же фикс
   поиска (`5127e92`) + `AGENTS.md` + визуальные доработки (волна MD3,
   акцентные кнопки, плотная группа управления) + раздел настроек
-  «Волна» + компактная MD3-колонка плеера (460 px, три контейнера
-  `surfaceContainer` / `surfaceContainerHigh`) + расширенные диапазоны
-  волны + версия `1.2.0` (`version.py`).
+  «Волна» + расширенные диапазоны волны + **переработка интерфейса в
+  семантике Material 3** (токены ролей, растягиваемая сцена плеера,
+  адаптивная боковая панель 300–380 px, M3-свитчи, состояния
+  загрузки/ошибки/пустоты, доступность) + версия `1.3.0` (`version.py`).
   История форка расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
-- Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile, ~102 МБ,
-  версия 1.2.0, собран 2026-12-15 00:05, Rust-ядро внутри; md5
-  `5332879a6bbef17cffad779dc30fc9e8`),
+- Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile,
+  107 478 656 байт, версия 1.3.0, собран 2026-12-15 18:17, Rust-ядро
+  внутри; md5 `bfb315815a6cb759d5bc48cfd3850d2c`),
   `~/.local/share/applications/pixelplayer.desktop` (Exec с абсолютным
   путём), иконка в
   `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
@@ -48,9 +49,10 @@
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
 - Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
   собран (`maturin develop --release`), тесты проверены:
-  Python 36/36 (GUI/конфиг-тесты визуальных доработок, MD3-контейнеров,
-  волны, версии и ярлыка), Rust 4/4. Версия проекта — `version.py`
-  (`1.2.0`).
+  Python 44/44 (MPRIS, Rust core, фасад, режимы поиска, визуальные
+  M3-тесты: токены/контраст, адаптивная сцена, состояния, доступность,
+  волна, настройки, версия/ярлык), Rust 4/4. Версия проекта —
+  `version.py` (`1.3.0`).
 
 ## Карта файлов
 
@@ -101,8 +103,8 @@ PIXEL_CORE_REQUIRE=1 QT_QPA_PLATFORM=offscreen \
 cd rust && PATH="$HOME/.cargo/bin:$PATH" cargo test --release
 ```
 
-Ожидается: Python **36/36 OK** (5 MPRIS + 8 Rust core + 2 facade +
-3 search + 18 UI visual/config; у MPRIS-тестов в логе бывает безобидный
+Ожидается: Python **44/44 OK** (5 MPRIS + 8 Rust core + 2 facade +
+3 search + 26 UI visual/config; у MPRIS-тестов в логе бывает безобидный
 `OSError: Bad file descriptor`), Rust **4/4 OK**. С `PIXEL_CORE_REQUIRE=1`
 отсутствие `pixel_core` — ошибка, а не skip.
 
@@ -214,10 +216,22 @@ md5sum "$HOME/.music_player/library.json"
   автоматически, если расширение установлено в том же venv; проверять
   `strace` или `pyi-archive_viewer`. На Linux имя бинарника —
   `pixelplayer` (lowercase), чтобы совпадало с `.desktop`/WM_CLASS.
-- **MD3-колонка**: `PlayerPanel.PLAYER_WIDTH = 460`; не делать ширину
-  растягивающейся на всю область — волна растянется на весь экран.
-  Обложка/метаданные, волна и управление — три отдельных QFrame
-  (`#MediaSurface`, `#ProgressSurface`, `#ControlSurface`).
+- **M3-раскладка**: растягивается подложка `#PlayerStage`
+  (`surface_container_low`) на всю левую область, а контент остаётся в
+  ограниченной колонке `PlayerPanel` (`PLAYER_WIDTH = 460`, диапазон
+  380–480), центрированной растяжками; боковая `#SidePanel`
+  (`surface_container`) адаптивно 300–380 px. Обложка/метаданные лежат
+  прямо на сцене, волна и управление — в одном тональном
+  `#DockSurface` (`surface_container`) с `#Divider`; старые
+  `#MediaSurface`/`#ProgressSurface`/`#ControlSurface` прозрачны.
+  Не растягивать `PlayerPanel` на всю сцену — волна станет во весь
+  экран. Минимальный размер окна 900×760.
+- **M3-токены**: сырые hex-цвета допустимы только в `theme.py`
+  (`COLORS`/`BRAND`), в виджетах — семантические роли, `SHAPE`, `SPACE`,
+  `TYPE`, `rgba`/`lighten`/`darken`; это проверяет тест
+  `test_no_raw_hex_outside_theme`. `SwitchCheckBox` и `SwatchButton` в
+  `drawer.py` наследуют `QCheckBox`/`QPushButton`, чтобы сохранить API
+  тестов и клавиатурное управление.
 - **Высокая волна**: `WaveProgress` задаёт фиксированную высоту от
   амплитуды, а `PlayerPanel._sync_progress_height` подгоняет высоту
   прогресс-контейнера; без этого QVBoxLayout ориентируется на старый

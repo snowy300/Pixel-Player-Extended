@@ -1,10 +1,13 @@
 """Тесты визуальных доработок плеера (offscreen).
 
 Проверяем:
-- волна прогресса: длинная волна, толще штрих, медленная фаза,
-  на паузе фаза не двигается;
-- акцентный стиль кнопок управления и его переключатель в настройках
-  (живое применение + возврат к стандартным кнопкам).
+- волна прогресса: геометрия, фаза, загрузка, перемотка с клавиатуры;
+- семантику Material 3: токены/контраст, растягиваемую сцену плеера,
+  адаптивную колонку, поверхности без «карточек в карточке»;
+- состояния и доступность: имена кнопок, размеры целей, фокус,
+  переключатели-свитчи, пустое/загрузка/ошибка в списке;
+- акцентный стиль кнопки Play и его переключатель в настройках;
+- параметры волны, версию/README и установку .desktop-ярлыка.
 
 Запуск: python -m unittest discover -s tests -v
 """
@@ -145,6 +148,43 @@ class WaveVisualsTest(unittest.TestCase):
         self.assertGreaterEqual(w.minimumHeight(), 64)
 
 
+    def test_wave_keyboard_seek_and_focus(self):
+        """Волна доступна с клавиатуры: ←/→ по 5 с, Home/End — края."""
+        from PySide6.QtCore import Qt, QEvent
+        from PySide6.QtGui import QKeyEvent
+        w = self._make_wave()
+        from theme import COLORS
+        self.assertEqual(w.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertTrue(w.accessibleName())
+        self.assertIn("волн", w.accessibleDescription().lower())
+
+        w.set_range(20000, 100000)
+        requests, started, finished = [], [], []
+        w.seekRequested.connect(requests.append)
+        w.seekStarted.connect(lambda: started.append(1))
+        w.seekFinished.connect(lambda: finished.append(1))
+
+        def press(key):
+            w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key,
+                                      Qt.KeyboardModifier.NoModifier))
+
+        press(Qt.Key.Key_Right)
+        self.assertEqual(w._value, 25000)
+        self.assertEqual(requests[-1], 25000)
+        self.assertTrue(started and finished)
+        press(Qt.Key.Key_Left)
+        self.assertEqual(w._value, 20000)
+        press(Qt.Key.Key_Home)
+        self.assertEqual(w._value, 0)
+        press(Qt.Key.Key_End)
+        self.assertEqual(w._value, 100000)
+        # Ручной рендер с фокусом не падает (волна + кольцо фокуса).
+        w.resize(320, 38)
+        pm = w.grab()
+        self.assertFalse(pm.isNull())
+        self.assertEqual(COLORS["on_surface"], "#E6E1E6")
+
+
 @unittest.skipUnless(HAVE_QT, "не установлен PySide6")
 class AccentButtonsTest(unittest.TestCase):
     @classmethod
@@ -187,21 +227,25 @@ class AccentButtonsTest(unittest.TestCase):
             os.environ["HOME"] = self._old_home
 
     def test_accent_style_enabled_by_default(self):
-        """По умолчанию кнопки управления залиты акцентом."""
+        """По умолчанию акцентом выделена только Play; остальные вторичны."""
         self.assertTrue(self.win.accent_buttons)
         pp = self.win.player_panel
         self.assertEqual(pp.play_btn.objectName(), "AccentFab")
-        self.assertEqual(pp.prev_btn.objectName(), "AccentButton")
-        self.assertEqual(pp.next_btn.objectName(), "AccentButton")
-        self.assertEqual(pp.shuffle_btn.objectName(), "AccentButton")
-        self.assertEqual(pp.repeat_btn.objectName(), "AccentButton")
+        self.assertEqual(pp.prev_btn.objectName(), "TonalIconButton")
+        self.assertEqual(pp.next_btn.objectName(), "TonalIconButton")
+        # shuffle/repeat — toggle-кнопки; выключены, пока режим не включён.
+        self.assertEqual(pp.shuffle_btn.objectName(), "IconButton")
+        self.assertEqual(pp.repeat_btn.objectName(), "IconButton")
+        self.assertTrue(pp.shuffle_btn.isCheckable())
+        self.assertTrue(pp.repeat_btn.isCheckable())
 
     def test_disable_returns_standard_buttons(self):
-        """Выключение опции возвращает стандартные кнопки, сохраняя активные."""
+        """Выключение опции возвращает вторичные кнопки, сохраняя активные."""
         pp = self.win.player_panel
         pp.set_shuffle(True)
         pp.set_repeat(True)
-        self.assertEqual(pp.shuffle_btn.objectName(), "AccentButtonActive")
+        self.assertEqual(pp.shuffle_btn.objectName(), "IconButtonActive")
+        self.assertTrue(pp.shuffle_btn.isChecked())
 
         self.win._apply_settings({
             "gapless": self.win.gapless,
@@ -214,8 +258,11 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertFalse(self.win.settings.get("accent_buttons"))
         self.assertEqual(pp.play_btn.objectName(), "FabPlay")
         self.assertEqual(pp.prev_btn.objectName(), "IconButton")
+        self.assertEqual(pp.next_btn.objectName(), "IconButton")
         self.assertEqual(pp.shuffle_btn.objectName(), "IconButtonActive")
         self.assertEqual(pp.repeat_btn.objectName(), "IconButtonActive")
+        self.assertTrue(pp.shuffle_btn.isChecked())
+        self.assertTrue(pp.repeat_btn.isChecked())
 
     def test_control_buttons_uniform_and_compact(self):
         """Все кнопки 56 px, Play 64 px, отступ плотный, форма — не круг."""
@@ -235,19 +282,22 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertIsNotNone(ctrl)
         self.assertEqual(ctrl.spacing(), 8)
 
-        # Play — скруглённый прямоугольник: радиус 20 < половины высоты 64.
-        from theme import build_qss
+        # Play — скруглённый прямоугольник по шкале форм M3 (large=16):
+        # радиус 16 < половины высоты 64, это не круг и не «пилюля».
+        from theme import SHAPE, build_qss
         qss = build_qss()
 
         def rule(selector):
             start = qss.index(selector + " {")
             return qss[start:qss.index("}", start)]
 
-        self.assertIn("border-radius: 20px", rule("#FabPlay"))
-        self.assertIn("border-radius: 20px", rule("#AccentFab"))
+        for selector in ("#FabPlay", "#AccentFab"):
+            self.assertIn(f"border-radius: {SHAPE['large']}px",
+                          rule(selector))
+            self.assertLess(SHAPE["large"], 32)
 
     def test_player_panel_compact_and_md3_surfaces(self):
-        """Центральная колонка узкая, элементы собраны в MD3-контейнеры."""
+        """Колонка читаемой ширины на растянутой сцене, без карточек-в-карточке."""
         from theme import COLORS, build_qss
         pp = self.win.player_panel
         self.assertLessEqual(pp.maximumWidth(), 480)
@@ -255,6 +305,9 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertEqual(pp.media_surface.objectName(), "MediaSurface")
         self.assertEqual(pp.progress_surface.objectName(), "ProgressSurface")
         self.assertEqual(pp.control_surface.objectName(), "ControlSurface")
+        self.assertEqual(self.win.player_stage.objectName(), "PlayerStage")
+        self.assertEqual(self.win.side_panel.objectName(), "SidePanel")
+        self.assertEqual(self.win.player_stage.layout().itemAt(0).spacerItem().geometry().width() >= 0, True)
 
         qss = build_qss()
 
@@ -262,10 +315,152 @@ class AccentButtonsTest(unittest.TestCase):
             start = qss.index(selector + " {")
             return qss[start:qss.index("}", start)]
 
-        self.assertIn(COLORS["surface_container_high"], rule("#MediaSurface"))
-        self.assertIn(COLORS["surface_container"], rule("#ProgressSurface"))
-        self.assertIn(COLORS["surface_container"], rule("#ControlSurface"))
+        # Подложка сцены растягивается, секции прозрачны, док — один слой.
+        self.assertIn(COLORS["surface_container_low"], rule("#PlayerStage"))
+        self.assertIn(COLORS["surface_container"], rule("#DockSurface"))
+        self.assertIn(COLORS["surface_container"], rule("#SidePanel"))
+        group = qss[qss.index(
+            "#MediaSurface, #ProgressSurface, #ControlSurface {"):]
+        group = group[:group.index("}")]
+        self.assertIn("background: transparent", group)
         self.assertIn("background: transparent", rule("#WaveProgress"))
+        self.assertIn("border-radius: 0", rule("#TopBar"))
+
+    def test_adaptive_stage_stretches_and_centers_player(self):
+        """Сцена занимает всю ширину тела, колонка центрирована и адаптивна."""
+        self.win.show()
+        pp = self.win.player_panel
+        side = self.win.side_panel
+        stage = self.win.player_stage
+        from PySide6.QtCore import QPoint
+        for w, h in ((900, 760), (1180, 860), (1500, 900)):
+            self.win.resize(w, h)
+            self.app.processEvents()
+            st, sd = stage.geometry(), side.geometry()
+            self.assertEqual(st.x(), 16)
+            self.assertAlmostEqual(st.right(), sd.x() - 12, delta=2)
+            self.assertGreaterEqual(sd.width(), 300)
+            self.assertLessEqual(sd.width(), 380)
+            self.assertGreaterEqual(pp.width(), 380)
+            self.assertLessEqual(pp.width(), 480)
+            # контент центрирован внутри сцены, а не прижат к краю
+            self.assertAlmostEqual(pp.x() + pp.width() / 2,
+                                   st.width() / 2, delta=3)
+            # слои выровнены по одной высоте, тёмных полей снизу нет
+            self.assertEqual(st.height(), sd.height())
+            self.assertGreater(st.height(), 600)
+            top = stage.mapTo(self.win, QPoint(0, 0)).y()
+            self.assertGreaterEqual(top, self.win.top_bar.height() + 16)
+            self.assertGreaterEqual(top + st.height(), h - 16 - 2)
+
+        before = stage.width()
+        with mock.patch.object(self.m, "motion_enabled", return_value=False):
+            self.win._toggle_side()
+        self.app.processEvents()
+        self.assertFalse(side.isVisible())
+        self.assertGreater(stage.width(), before)
+        self.assertAlmostEqual(stage.geometry().right(),
+                               self.win.width() - 16, delta=2)
+
+    def test_accessible_names_and_target_sizes(self):
+        """Иконочные кнопки имеют имена/подсказки и цели не меньше 48 px."""
+        from PySide6.QtCore import Qt
+        pp = self.win.player_panel
+        sp = self.win.side_panel
+        tb = self.win.top_bar
+        for btn in (tb.menu_btn, pp.shuffle_btn, pp.prev_btn, pp.play_btn,
+                    pp.next_btn, pp.repeat_btn, pp.vol_btn,
+                    sp.add_btn, sp.settings_btn, sp.seg_lib, sp.seg_sc,
+                    sp.retry_btn):
+            self.assertTrue(btn.accessibleName().strip(), btn.objectName())
+            self.assertTrue(btn.toolTip().strip(), btn.objectName())
+        for btn in (tb.menu_btn, pp.shuffle_btn, pp.prev_btn, pp.play_btn,
+                    pp.next_btn, pp.repeat_btn, pp.vol_btn):
+            self.assertGreaterEqual(btn.width(), 48)
+            self.assertGreaterEqual(btn.height(), 48)
+        self.assertEqual((pp.play_btn.width(), pp.play_btn.height()),
+                         (64, 64))
+        self.assertGreaterEqual(sp.add_btn.minimumHeight(), 48)
+        self.assertGreaterEqual(sp.settings_btn.minimumHeight(), 48)
+
+        self.assertTrue(sp.search_edit.accessibleName())
+        self.assertTrue(sp.listw.accessibleName())
+        self.assertTrue(sp.sc_progress.accessibleName())
+        self.assertTrue(pp.progress.accessibleName())
+        self.assertEqual(pp.progress.focusPolicy(),
+                         Qt.FocusPolicy.StrongFocus)
+        self.assertTrue(pp.vol_slider.accessibleName())
+        self.assertEqual(pp.vol_btn.accessibleName(),
+                         pp.vol_btn.toolTip())
+
+    def test_m3_switches_and_swatches_in_drawer(self):
+        """Живые настройки — M3-свитчи; кружки акцента доступны с клавиатуры."""
+        from drawer import SwitchCheckBox, SwatchButton
+        self.win._open_settings()
+        dr = self.win._drawer
+        for cb in (dr.gapless_cb, dr.remember_cb, dr.accent_buttons_cb):
+            self.assertIsInstance(cb, SwitchCheckBox)
+            self.assertGreaterEqual(cb.sizeHint().height(), 48)
+            self.assertTrue(cb.accessibleName())
+            self.assertFalse(cb.grab().isNull())
+        for slider in (dr.cover_slider, *dr._wave_sliders.values()):
+            self.assertTrue(slider.accessibleName())
+        for btn, _primary in dr._swatches:
+            self.assertIsInstance(btn, SwatchButton)
+            self.assertTrue(btn.accessibleName())
+            self.assertEqual((btn.width(), btn.height()), (48, 48))
+        self.assertTrue(dr.wave_reset_btn.accessibleName())
+        self.assertTrue(dr.custom_btn.accessibleName())
+        self.assertTrue(dr._panel.maximumWidth() <= 400)
+
+    def test_empty_loading_and_error_states(self):
+        """Загрузка, ошибка и пустые списки показывают явные состояния."""
+        sp = self.win.side_panel
+        pp = self.win.player_panel
+        lw = sp.listw
+        self.win._set_sc_mode(True)
+        self.win._sc_loading = True
+        self.win._sc_error = None
+        self.win._render_sc_list()
+        self.app.processEvents()
+        self.assertFalse(sp.sc_progress.isHidden())
+        self.assertTrue(sp.retry_btn.isHidden())
+        w = lw.itemWidget(lw.item(0))
+        self.assertIsNotNone(w)
+        self.assertEqual(w.objectName(), "ListHint")
+        self.assertIn("Ищем", w.text())
+
+        self.win._sc_loading = False
+        self.win._sc_error = "нет сети"
+        self.win._render_sc_list()
+        self.app.processEvents()
+        self.assertFalse(sp.retry_btn.isHidden())
+        self.assertTrue(sp.sc_progress.isHidden())
+        w = lw.itemWidget(lw.item(0))
+        self.assertEqual(w.objectName(), "ListHintError")
+        self.assertIn("нет сети", w.text())
+        self.assertIn("Ошибка", w.text())
+
+        self.win._sc_error = None
+        self.win._filter = "abc"
+        self.win._queries[True] = "abc"
+        self.win._sc_results = []
+        self.win._render_sc_list()
+        self.app.processEvents()
+        self.assertTrue(sp.retry_btn.isHidden())
+        w = lw.itemWidget(lw.item(0))
+        self.assertIn("Ничего не найдено", w.text())
+
+        self.win._set_sc_mode(False)
+        self.win.library.tracks.clear()
+        self.win._refresh_list()
+        self.app.processEvents()
+        w = lw.itemWidget(lw.item(0))
+        self.assertIsNotNone(w)
+        self.assertIn("Библиотека пуста", w.text())
+        self.assertEqual(sp.count_lbl.text(), "0")
+        self.assertFalse(pp.play_btn.isEnabled())
+        self.assertFalse(pp.next_btn.isEnabled())
 
     def test_large_wave_does_not_overlap_time_labels(self):
         """Высокая волна расширяет контейнер, а не наезжает на время."""
@@ -284,7 +479,7 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertGreater(pp.total_time.y(), pp.progress.geometry().bottom())
 
     def test_drawer_checkbox_applies_immediately(self):
-        """Галочка в настройках переключает стиль сразу, без «Готово»."""
+        """Свитч в настройках переключает стиль сразу, без «Готово»."""
         self.win._open_settings()
         dr = self.win._drawer
         self.assertTrue(dr.accent_buttons_cb.isChecked())
@@ -426,6 +621,66 @@ class WaveConfigAndVersionTest(unittest.TestCase):
         self.assertRegex(__version__, r"^1\.\d+\.\d+$")
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"Version {__version__}", readme)
+
+
+class M3TokensTest(unittest.TestCase):
+    """Чистые проверки семантических токенов M3 (без Qt-окна)."""
+
+    def test_contrast_pairs_meet_wcag(self):
+        import theme
+        c = theme.COLORS
+        for a, b in (
+            ("on_surface", "surface"),
+            ("on_surface", "surface_container_low"),
+            ("on_surface_variant", "surface"),
+            ("on_surface_variant", "surface_container"),
+            ("primary", "surface"),
+            ("on_primary", "primary"),
+            ("on_secondary_container", "secondary_container"),
+            ("on_primary_container", "primary_container"),
+            ("error", "surface"),
+            ("on_error_container", "error_container"),
+            ("disabled_text", "disabled_container"),
+        ):
+            self.assertGreaterEqual(theme.contrast_ratio(c[a], c[b]), 4.5,
+                                    f"{a} на {b}")
+        for name, primary, on in theme.ACCENTS:
+            self.assertGreaterEqual(theme.contrast_ratio(primary, on), 4.5,
+                                    name)
+            self.assertGreaterEqual(
+                theme.contrast_ratio(primary, c["surface"]), 3.0, name)
+
+    def test_semantic_roles_and_scales_exist(self):
+        import theme
+        for role in ("surface", "surface_container_low",
+                     "surface_container", "surface_container_high",
+                     "surface_container_highest", "on_surface",
+                     "on_surface_variant", "outline", "outline_variant",
+                     "primary", "on_primary", "primary_container",
+                     "secondary_container", "error", "error_container",
+                     "disabled_text"):
+            self.assertIn(role, theme.COLORS)
+        self.assertEqual(
+            [theme.SHAPE[k] for k in ("extra_small", "small", "medium",
+                                      "large", "extra_large")],
+            [4, 8, 12, 16, 28])
+        self.assertIn("headline_small", theme.TYPE)
+        self.assertIn("body_medium", theme.TYPE)
+        self.assertIn("label_large", theme.TYPE)
+        self.assertTrue(theme.motion_enabled())
+
+    def test_no_raw_hex_outside_theme(self):
+        """Сырые hex-цвета допустимы только в theme.py (семантические роли)."""
+        import re
+        root = Path(__file__).resolve().parents[1]
+        bad = []
+        for path in sorted(root.glob("*.py")):
+            if path.name == "theme.py":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"#[0-9A-Fa-f]{6}", text):
+                bad.append(path.name)
+        self.assertEqual(bad, [])
 
 
 REPO = Path(__file__).resolve().parents[1]

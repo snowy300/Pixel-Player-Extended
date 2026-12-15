@@ -1,6 +1,6 @@
 # Pixel Player
 
-**Version 1.2.0**
+**Version 1.3.0**
 
 A desktop music player for Windows and Linux, written in Python with PySide6
 and distributed as a single executable (no Python installation needed for end
@@ -20,11 +20,18 @@ It keeps the upstream Windows player and adds:
   `PIXEL_SC_BACKEND=python` to force it.
 - **Separate search per mode** — a SoundCloud query no longer leaks into the
   library filter when switching tabs.
-- **MD3 player visuals** — a compact 460 px player column arranged as three
-  Material 3 surfaces (`surfaceContainer` / `surfaceContainerHigh`) for
-  artwork and metadata, the wave progress bar, and controls with volume;
-  shared 20/24 px radii, tighter spacing, smooth squiggly wave, optional
-  accent-filled control buttons and a compact rounded button row.
+- **Material Design 3 interface** — semantic dark color roles (`surface`,
+  `surfaceContainer*`, `primary`/`secondary`/`error` families), shape,
+  spacing and type scales from a single `theme.py`; flat full-width top app
+  bar; a stretchable `surfaceContainerLow` player stage that removes the old
+  dark empty margins while keeping the player column centered at a readable
+  380–480 px; artwork/metadata directly on the stage; wave + controls in one
+  tonal `surfaceContainer` dock; adaptive `surfaceContainer` library panel
+  (300–380 px). Play is the only filled button, prev/next are tonal icon
+  buttons, shuffle/repeat are checkable state icons. Settings use M3
+  switches, accessible focus rings, 48 px targets, keyboard seeking on the
+  wave (←/→ 5 s, Home/End), loading/error/empty list states with retry, and
+  honor reduced-motion preferences.
 - **Live wave tuning** — a "Волна" section in settings adjusts wave speed,
   stroke width, amplitude and wavelength in real time; the extended ranges
   allow a large, slow, smooth sine (up to 800 px wavelength, 32 px

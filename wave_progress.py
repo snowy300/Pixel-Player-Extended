@@ -51,6 +51,11 @@ class WaveProgress(QWidget):
 
         # Волна рисуется прямо на поверхности прогресс-контейнера.
         self.setObjectName("WaveProgress")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Прогресс воспроизведения")
+        self.setAccessibleDescription(
+            "Волна прогресса: стрелки влево и вправо перематывают на 5 секунд, "
+            "Home и End — в начало и конец")
         self._apply_wave_height()
 
         self._timer = QTimer(self)
@@ -152,7 +157,16 @@ class WaveProgress(QWidget):
         w = self.width()
         h = self.height()
         if w < 40 or h < 10:
+            p.end()
             return
+
+        # Видимое состояние фокуса для клавиатурной навигации.
+        if self.hasFocus():
+            pen_focus = QPen(QColor(COLORS["primary"]), 2)
+            pen_focus.setCapStyle(Qt.RoundCap)
+            p.setPen(pen_focus)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 8, 8)
 
         mid = h / 2.0
         stick_half = 1.75        # половина ширины палочки-курсора
@@ -214,8 +228,35 @@ class WaveProgress(QWidget):
         rect = QRectF(stick_x - stick_half, mid - stick_len,
                       stick_half * 2.0, stick_len * 2.0)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(QColor(COLORS["on_surface"]))
         p.drawRoundedRect(rect, stick_half, stick_half)
+        p.end()
+
+    # ----------------------------------------------------------- keyboard ---
+    def keyPressEvent(self, event):
+        """Перемотка с клавиатуры: ←/→ по 5 с, Home/End — края."""
+        if self._duration <= 0:
+            super().keyPressEvent(event)
+            return
+        step = 5000
+        key = event.key()
+        if key == Qt.Key.Key_Left:
+            target = self._value - step
+        elif key == Qt.Key.Key_Right:
+            target = self._value + step
+        elif key == Qt.Key.Key_Home:
+            target = 0
+        elif key == Qt.Key.Key_End:
+            target = self._duration
+        else:
+            super().keyPressEvent(event)
+            return
+        target = max(0, min(self._duration, target))
+        self.seekStarted.emit()
+        self.set_value(target)
+        self.seekRequested.emit(self._value)
+        self.seekFinished.emit()
+        event.accept()
 
     # -------------------------------------------------------------- mouse ---
     def _x_to_ms(self, x: float) -> int:

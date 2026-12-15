@@ -6,18 +6,18 @@ import sys
 import tempfile
 
 from PySide6.QtCore import (
-    Qt, QSize, QUrl, QPropertyAnimation, QEasingCurve, QPoint, QRectF,
+    Qt, QSize, QUrl, QPropertyAnimation, QEasingCurve, QPoint, QRect, QRectF,
     QTimer, QObject, Signal,
 )
 from PySide6.QtGui import (
     QIcon, QKeySequence, QShortcut, QPixmap, QPainter, QPainterPath,
-    QDesktopServices, QFont, QFontMetrics,
+    QDesktopServices, QFont, QFontMetrics, QColor,
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QSlider, QListWidget, QListWidgetItem,
     QFrame, QFileDialog, QMessageBox, QStyle, QDialog,
-    QMenu, QSizePolicy, QLineEdit, QCheckBox,
+    QMenu, QSizePolicy, QLineEdit, QCheckBox, QProgressBar,
 )
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 
@@ -47,7 +47,9 @@ from hotkeys import GlobalMediaKeys
 from wave_progress import WaveProgress
 from drawer import SettingsDrawer
 from settings import SettingsStore
-from theme import COLORS, ACCENTS, set_accent
+from theme import (
+    COLORS, ACCENTS, SHAPE, SPACE, set_accent, check_png, motion_enabled,
+)
 from sc_client import SoundCloud
 from version import __version__
 from wave_config import WAVE_DEFAULTS, normalize_wave_settings
@@ -62,8 +64,41 @@ TRACK_COVER_MAX = 112
 
 
 def _row_height_for(size):
-    """Высота строки под обложку given размера + отступы текста."""
+    """Высота строки под обложку заданного размера + отступы текста."""
     return size + 24
+
+
+def _add_list_hint(listw, text, width, error=False):
+    """Добавить в список треков текстовую заглушку состояния.
+
+    Обычные подсказки (пусто/поиск/загрузка) — на onSurfaceVariant,
+    ошибка — на error с тональной подложкой errorContainer. Текст
+    переносится по словам, чтобы причина ошибки не обрезалась.
+    """
+    vp = max(120, int(width) - 28)
+    fm = listw.fontMetrics()
+    br = fm.boundingRect(
+        QRect(0, 0, vp, 2000),
+        int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft),
+        text,
+    )
+    height = max(56, br.height() + 30)
+    # Текст рисует только QLabel-виджет; пустой item не даёт двойного
+    # наложения текста под прозрачной подложкой.
+    it = QListWidgetItem("")
+    it.setFlags(Qt.ItemFlag.NoItemFlags)
+    it.setSizeHint(QSize(0, height))
+    listw.addItem(it)
+    lbl = QLabel(text)
+    lbl.setObjectName("ListHintError" if error else "ListHint")
+    lbl.setWordWrap(True)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignLeft
+                     | Qt.AlignmentFlag.AlignVCenter)
+    lbl.setContentsMargins(8, 8, 8, 8)
+    lbl.setAccessibleName(text)
+    lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+    listw.setItemWidget(it, lbl)
+    return it
 
 
 def _set_playing_priority(playing):
@@ -94,13 +129,15 @@ class TopBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("TopBar")
-        self.setFixedHeight(58)
+        self.setFixedHeight(56)
         hbox = QHBoxLayout(self)
-        hbox.setContentsMargins(16, 8, 12, 8)
-        hbox.setSpacing(12)
+        hbox.setContentsMargins(SPACE["lg"], SPACE["sm"],
+                                SPACE["sm"], SPACE["sm"])
+        hbox.setSpacing(SPACE["md"])
 
         icon_lbl = QLabel()
-        icon_lbl.setPixmap(pixel_icon(30))
+        icon_lbl.setPixmap(pixel_icon(28))
+        icon_lbl.setAccessibleName("Pixel Player")
         hbox.addWidget(icon_lbl)
 
         brand = QLabel("PIXEL PLAYER")
@@ -112,10 +149,11 @@ class TopBar(QFrame):
 
         self.menu_btn = QPushButton()
         self.menu_btn.setObjectName("IconButton")
-        self.menu_btn.setFixedSize(42, 42)
-        self.menu_btn.setIcon(icon_menu("#E7E8EC", 24))
+        self.menu_btn.setFixedSize(48, 48)
+        self.menu_btn.setIcon(icon_menu(COLORS["on_surface"], 24))
         self.menu_btn.setIconSize(QSize(24, 24))
         self.menu_btn.setToolTip("Скрыть / показать список треков")
+        self.menu_btn.setAccessibleName("Скрыть или показать список треков")
         hbox.addWidget(self.menu_btn)
 
 
@@ -126,17 +164,18 @@ class CoverLabel(QLabel):
     а не обрезается рамкой. Размер обложки не зависит от play/pause.
     """
 
-    RADIUS = 32
+    RADIUS = SHAPE["extra_large"]
 
     def __init__(self, size=360, parent=None):
         super().__init__(parent)
         self._src = None
         self._base = size
-        self.setMinimumSize(size // 2, size // 2)
+        self.setMinimumSize(size // 3, size // 3)
         self.setMaximumSize(size, size)
         self.setSizePolicy(QSizePolicy.Policy.Preferred,
                            QSizePolicy.Policy.Preferred)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setAccessibleName("Обложка трека")
 
     def sizeHint(self):
         return QSize(self._base, self._base)
@@ -190,14 +229,17 @@ class CoverLabel(QLabel):
 
 
 class PlayerPanel(QFrame):
-    """Левая часть: обложка, управление, волна-прогресс, что играет, автор, громкость."""
+    """Центральный плеер: обложка, метаданные, волна, управление, громкость.
 
-    # Компактная центральная колонка: ~39 % ширины окна 1180 px,
-    # чтобы волна не растягивалась на весь экран.
+    Сама панель прозрачна и живёт внутри растягиваемой сцены
+    `PlayerStage`; колонка контента ограничена читаемой шириной.
+    """
+
     PLAYER_WIDTH = 460
+    PLAYER_WIDTH_MIN = 380
+    PLAYER_WIDTH_MAX = 480
 
-    # Геометрия группы управления: все кнопки одного размера (ориентир —
-    # «следующий трек»), Play лишь слегка крупнее; отступ плотный.
+    # Геометрия группы управления: цели не меньше 48 px.
     CTRL_SIZE = 56
     PLAY_SIZE = 64
     CTRL_SPACING = 8
@@ -206,25 +248,30 @@ class PlayerPanel(QFrame):
         super().__init__(parent)
         self.setObjectName("PlayerPanel")
         self.setFixedWidth(self.PLAYER_WIDTH)
-        # Акцентная заливка кнопок управления — опция из настроек.
-        # До применения настройки кнопки выглядят стандартно.
         self._accent_buttons = False
         self._playing = False
         self._build_ui()
 
+    def set_column_width(self, width):
+        """Адаптивная ширина колонки в пределах читаемого диапазона."""
+        w = max(self.PLAYER_WIDTH_MIN,
+                min(self.PLAYER_WIDTH_MAX, int(width)))
+        if w != self.width():
+            self.setFixedWidth(w)
+
     def _build_ui(self):
         vbox = QVBoxLayout(self)
         vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.setSpacing(12)
-        # Колонка центрируется по вертикали; внутри секций пустот нет.
+        vbox.setSpacing(SPACE["md"])
+        # Колонка центрируется по вертикали внутри сцены плеера.
         vbox.addStretch(1)
 
-        # --- MD3 surfaceContainerHigh: обложка + метаданные ---
+        # --- Обложка и метаданные: живут прямо на поверхности сцены ---
         media = QFrame()
         media.setObjectName("MediaSurface")
         mv = QVBoxLayout(media)
-        mv.setContentsMargins(20, 20, 20, 20)
-        mv.setSpacing(8)
+        mv.setContentsMargins(SPACE["xs"], 0, SPACE["xs"], 0)
+        mv.setSpacing(SPACE["sm"])
 
         self.cover_lbl = CoverLabel(360)
         self.cover_lbl.set_source(placeholder(400))
@@ -234,7 +281,8 @@ class PlayerPanel(QFrame):
         self.title_lbl.setObjectName("TitleLabel")
         self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_lbl.setWordWrap(True)
-        self.title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                     QSizePolicy.Policy.Preferred)
         mv.addWidget(self.title_lbl)
 
         self.artist_lbl = QLabel("—")
@@ -245,15 +293,22 @@ class PlayerPanel(QFrame):
         self.media_surface = media
         vbox.addWidget(media)
 
-        # --- MD3 surfaceContainer: волна + время ---
+        # --- Единый тональный док: волна + управление ---
+        dock = QFrame()
+        dock.setObjectName("DockSurface")
+        dv = QVBoxLayout(dock)
+        dv.setContentsMargins(SPACE["lg"], 14, SPACE["lg"], 14)
+        dv.setSpacing(10)
+
         progress_box = QFrame()
         progress_box.setObjectName("ProgressSurface")
         pv = QVBoxLayout(progress_box)
-        pv.setContentsMargins(18, 14, 18, 14)
+        pv.setContentsMargins(2, 0, 2, 0)
         pv.setSpacing(6)
 
         self.progress = WaveProgress()
-        self.progress.setToolTip("Перемотка: кликните или потяните мышкой")
+        self.progress.setToolTip(
+            "Перемотка: кликните, потяните мышкой или используйте ←/→")
         pv.addWidget(self.progress)
 
         time_row = QHBoxLayout()
@@ -267,13 +322,17 @@ class PlayerPanel(QFrame):
         time_row.addWidget(self.total_time)
         pv.addLayout(time_row)
         self.progress_surface = progress_box
-        vbox.addWidget(progress_box)
+        dv.addWidget(progress_box)
 
-        # --- MD3 surfaceContainer: кнопки управления + громкость ---
+        divider = QFrame()
+        divider.setObjectName("Divider")
+        divider.setFixedHeight(1)
+        dv.addWidget(divider)
+
         controls = QFrame()
         controls.setObjectName("ControlSurface")
         cv = QVBoxLayout(controls)
-        cv.setContentsMargins(16, 14, 16, 14)
+        cv.setContentsMargins(0, 0, 0, 0)
         cv.setSpacing(10)
 
         ctrl = QHBoxLayout()
@@ -282,33 +341,39 @@ class PlayerPanel(QFrame):
 
         self.shuffle_btn = QPushButton()
         self.shuffle_btn.setObjectName("IconButton")
+        self.shuffle_btn.setCheckable(True)
         self.shuffle_btn.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
-        self.shuffle_btn.setIcon(icon_shuffle(COLORS["text_secondary"], 28))
+        self.shuffle_btn.setIcon(icon_shuffle(COLORS["on_surface_variant"], 28))
         self.shuffle_btn.setIconSize(QSize(28, 28))
         self.shuffle_btn.setToolTip("Случайный порядок (shuffle)")
+        self.shuffle_btn.setAccessibleName("Случайный порядок")
         self._shuffle_on = False
 
-        self.prev_btn = self._ctrl_btn(QStyle.StandardPixmap.SP_MediaSkipBackward)
+        self.prev_btn = self._ctrl_btn(
+            QStyle.StandardPixmap.SP_MediaSkipBackward, "Предыдущий трек")
         self.prev_btn.setToolTip("Предыдущий трек")
 
         self.play_btn = QPushButton()
         self.play_btn.setObjectName("FabPlay")
         self.play_btn.setFixedSize(self.PLAY_SIZE, self.PLAY_SIZE)
         self.play_btn.setIconSize(QSize(32, 32))
-        self.play_btn.setToolTip("Играть")
         self._set_play_icon(False)
 
-        self.next_btn = self._ctrl_btn(QStyle.StandardPixmap.SP_MediaSkipForward)
+        self.next_btn = self._ctrl_btn(
+            QStyle.StandardPixmap.SP_MediaSkipForward, "Следующий трек")
         self.next_btn.setToolTip("Следующий трек")
 
         self.repeat_btn = QPushButton()
         self.repeat_btn.setObjectName("IconButton")
+        self.repeat_btn.setCheckable(True)
         self.repeat_btn.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
         self.repeat_btn.setIcon(
-            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 28, COLORS["text_secondary"])
+            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 28,
+                     COLORS["on_surface_variant"])
         )
         self.repeat_btn.setIconSize(QSize(28, 28))
         self.repeat_btn.setToolTip("Повторять список с начала")
+        self.repeat_btn.setAccessibleName("Повтор списка")
         self._repeat_on = False
 
         ctrl.addWidget(self.shuffle_btn)
@@ -324,44 +389,57 @@ class PlayerPanel(QFrame):
         vol.addStretch(1)
         self.vol_btn = QPushButton()
         self.vol_btn.setObjectName("BareButton")
-        self.vol_btn.setFixedSize(42, 42)
-        self.vol_btn.setIcon(icon_speaker(COLORS["text_secondary"], 20))
+        self.vol_btn.setFixedSize(48, 48)
+        self.vol_btn.setIcon(icon_speaker(COLORS["on_surface_variant"], 20))
         self.vol_btn.setIconSize(QSize(20, 20))
         self.vol_btn.setToolTip("Выключить звук")
+        self.vol_btn.setAccessibleName("Выключить звук")
         self._muted = False
         vol.addWidget(self.vol_btn)
         self.vol_slider = QSlider(Qt.Orientation.Horizontal)
         self.vol_slider.setRange(0, 100)
         self.vol_slider.setValue(70)
-        self.vol_slider.setFixedWidth(220)
+        self.vol_slider.setFixedWidth(200)
         self.vol_slider.setToolTip("Громкость")
+        self.vol_slider.setAccessibleName("Громкость")
         vol.addWidget(self.vol_slider)
         self.vol_val = QLabel("70")
         self.vol_val.setObjectName("SecondaryLabel")
-        self.vol_val.setFixedWidth(30)
+        self.vol_val.setFixedWidth(34)
+        self.vol_val.setAlignment(Qt.AlignmentFlag.AlignRight
+                                  | Qt.AlignmentFlag.AlignVCenter)
         vol.addWidget(self.vol_val)
         vol.addStretch(1)
         cv.addLayout(vol)
         self.control_surface = controls
-        vbox.addWidget(controls)
+        dv.addWidget(controls)
+        self.dock_surface = dock
+        vbox.addWidget(dock)
 
         vbox.addStretch(1)
         # Высота прогресс-контейнера следует за амплитудой волны.
         self._sync_progress_height()
 
-    def _ctrl_btn(self, sp):
+    def _ctrl_btn(self, sp, accessible_name):
         b = QPushButton()
         b.setObjectName("IconButton")
         b.setFixedSize(self.CTRL_SIZE, self.CTRL_SIZE)
-        b.setIcon(std_icon(self, sp, 28, COLORS["text"]))
+        b.setIcon(std_icon(self, sp, 28, COLORS["on_surface"]))
         b.setIconSize(QSize(28, 28))
+        b.setAccessibleName(accessible_name)
         return b
 
     def _set_play_icon(self, playing):
-        sp = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
-        color = COLORS["on_primary"] if self._accent_buttons else COLORS["primary"]
+        sp = (QStyle.StandardPixmap.SP_MediaPause if playing
+              else QStyle.StandardPixmap.SP_MediaPlay)
+        # На filled-кнопке primary используется onPrimary; на тональной —
+        # onSecondaryContainer.
+        color = (COLORS["on_primary"] if self._accent_buttons
+                 else COLORS["on_secondary_container"])
         self.play_btn.setIcon(std_icon(self, sp, 32, color))
-        self.play_btn.setToolTip("Пауза" if playing else "Играть")
+        label = "Пауза" if playing else "Воспроизвести"
+        self.play_btn.setToolTip(label)
+        self.play_btn.setAccessibleName(label)
 
     def set_playing(self, playing):
         self._playing = bool(playing)
@@ -369,14 +447,20 @@ class PlayerPanel(QFrame):
         self.progress.set_playing(playing)
         # обложка НЕ меняет размер при play/pause — только волна прогресса
 
-    def set_muted(self, muted):
-        self._muted = muted
-        if muted:
-            self.vol_btn.setIcon(icon_speaker_muted(COLORS["danger"], 20))
+    def _apply_volume_icon(self):
+        color = COLORS["on_surface_variant"]
+        if self._muted:
+            self.vol_btn.setIcon(icon_speaker_muted(color, 20))
             self.vol_btn.setToolTip("Включить звук")
+            self.vol_btn.setAccessibleName("Включить звук")
         else:
-            self.vol_btn.setIcon(icon_speaker(COLORS["text_secondary"], 20))
+            self.vol_btn.setIcon(icon_speaker(color, 20))
             self.vol_btn.setToolTip("Выключить звук")
+            self.vol_btn.setAccessibleName("Выключить звук")
+
+    def set_muted(self, muted):
+        self._muted = bool(muted)
+        self._apply_volume_icon()
 
     def set_shuffle(self, on):
         self._shuffle_on = bool(on)
@@ -386,11 +470,20 @@ class PlayerPanel(QFrame):
         self._repeat_on = bool(on)
         self._refresh_ctrl_style()
 
+    def set_transport_enabled(self, enabled):
+        for btn in (self.shuffle_btn, self.prev_btn,
+                    self.next_btn, self.repeat_btn):
+            btn.setEnabled(bool(enabled))
+
+    def set_play_enabled(self, enabled):
+        self.play_btn.setEnabled(bool(enabled))
+
     def set_accent_buttons(self, enabled):
-        """Включить/выключить акцентную заливку кнопок управления.
+        """Акцентный (filled primary) или тональный стиль кнопки Play.
 
         Применяется сразу: меняем objectName (стиль из theme.py) и цвет
-        иконок — на акцентной заливке он контрастный (on_primary).
+        иконок; остальные кнопки остаются вторичными, чтобы в группе не
+        было нескольких конкурирующих filled-кнопок.
         """
         self._accent_buttons = bool(enabled)
         self._refresh_ctrl_style()
@@ -415,56 +508,48 @@ class PlayerPanel(QFrame):
     def _refresh_ctrl_style(self):
         """Единая точка перекраски кнопок управления.
 
-        Учитывает акцентный стиль, активные состояния shuffle/repeat
-        и текущий play/pause — чтобы после смены настроек или акцента
-        не осталось кнопок со старым цветом.
+        Иерархия M3: Play — единственная акцентная/filled-кнопка,
+        prev/next — тональные иконочные (или обычные), shuffle/repeat —
+        toggle-кнопки с выбранным состоянием primaryContainer.
         """
         accent = self._accent_buttons
-        # На заливке primary иконка должна быть контрастной (тёмной).
-        accent_icon = COLORS["on_primary"]
 
-        # shuffle
-        if accent:
-            self.shuffle_btn.setObjectName(
-                "AccentButtonActive" if self._shuffle_on else "AccentButton")
-            shuffle_color = accent_icon
-        else:
-            self.shuffle_btn.setObjectName(
-                "IconButtonActive" if self._shuffle_on else "IconButton")
-            shuffle_color = (COLORS["primary"] if self._shuffle_on
-                             else COLORS["text_secondary"])
-        self.shuffle_btn.setIcon(icon_shuffle(shuffle_color, 28))
+        # shuffle / repeat: checkable toggle icon buttons.
+        for btn, is_on, make_icon in (
+            (self.shuffle_btn, self._shuffle_on,
+             lambda color: icon_shuffle(color, 28)),
+            (self.repeat_btn, self._repeat_on,
+             lambda color: std_icon(
+                 self, QStyle.StandardPixmap.SP_BrowserReload, 28, color)),
+        ):
+            btn.blockSignals(True)
+            btn.setChecked(is_on)
+            btn.blockSignals(False)
+            btn.setObjectName("IconButtonActive" if is_on else "IconButton")
+            color = (COLORS["on_primary_container"] if is_on
+                     else COLORS["on_surface_variant"])
+            btn.setIcon(make_icon(color))
 
-        # prev / next
-        nav_name = "AccentButton" if accent else "IconButton"
-        nav_color = accent_icon if accent else COLORS["text"]
-        for btn, sp in ((self.prev_btn, QStyle.StandardPixmap.SP_MediaSkipBackward),
-                        (self.next_btn, QStyle.StandardPixmap.SP_MediaSkipForward)):
+        # prev / next: вторичные; в акцентном режиме — тональные.
+        nav_name = "TonalIconButton" if accent else "IconButton"
+        nav_color = (COLORS["on_secondary_container"] if accent
+                     else COLORS["on_surface"])
+        for btn, sp in (
+            (self.prev_btn, QStyle.StandardPixmap.SP_MediaSkipBackward),
+            (self.next_btn, QStyle.StandardPixmap.SP_MediaSkipForward),
+        ):
             btn.setObjectName(nav_name)
             btn.setIcon(std_icon(self, sp, 28, nav_color))
 
-        # play / pause
+        # play / pause: меняется objectName на AccentFab / FabPlay.
         self.play_btn.setObjectName("AccentFab" if accent else "FabPlay")
         self._set_play_icon(self._playing)
-
-        # repeat
-        if accent:
-            self.repeat_btn.setObjectName(
-                "AccentButtonActive" if self._repeat_on else "AccentButton")
-            repeat_color = accent_icon
-        else:
-            self.repeat_btn.setObjectName(
-                "IconButtonActive" if self._repeat_on else "IconButton")
-            repeat_color = (COLORS["primary"] if self._repeat_on
-                            else COLORS["text_secondary"])
-        self.repeat_btn.setIcon(
-            std_icon(self, QStyle.StandardPixmap.SP_BrowserReload, 28, repeat_color)
-        )
+        self._apply_volume_icon()
 
         # objectName участвует в QSS — без unpolish/polish новый стиль
         # не применится до следующего события.
         for btn in (self.shuffle_btn, self.prev_btn, self.play_btn,
-                    self.next_btn, self.repeat_btn):
+                    self.next_btn, self.repeat_btn, self.vol_btn):
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
@@ -486,15 +571,15 @@ class PlayerPanel(QFrame):
 
 
 class SidePanel(QFrame):
-    """Правая панель: список треков + добавление/настройки внизу."""
+    """Боковая панель: список треков + добавление/настройки внизу."""
 
     def __init__(self, parent=None, cover_size=TRACK_COVER_SIZE):
         super().__init__(parent)
-        self.setObjectName("Card")
+        self.setObjectName("SidePanel")
         self.cover_size = cover_size
         vbox = QVBoxLayout(self)
-        vbox.setContentsMargins(16, 18, 16, 16)
-        vbox.setSpacing(12)
+        vbox.setContentsMargins(SPACE["lg"], 18, SPACE["lg"], SPACE["lg"])
+        vbox.setSpacing(SPACE["md"])
 
         head_row = QHBoxLayout()
         head = QLabel("Все треки")
@@ -504,25 +589,34 @@ class SidePanel(QFrame):
         head_row.addStretch(1)
         self.count_lbl = QLabel("0")
         self.count_lbl.setObjectName("SecondaryLabel")
+        self.count_lbl.setAccessibleName("Количество треков")
         head_row.addWidget(self.count_lbl)
         vbox.addLayout(head_row)
 
-        # --- Переключатель: библиотека / поиск SoundCloud ---
-        seg_row = QHBoxLayout()
-        seg_row.setSpacing(8)
+        # --- Сегментированный переключатель: библиотека / SoundCloud ---
+        seg_wrap = QFrame()
+        seg_wrap.setObjectName("SegmentedControl")
+        seg_row = QHBoxLayout(seg_wrap)
+        seg_row.setContentsMargins(2, 2, 2, 2)
+        seg_row.setSpacing(2)
         self.seg_lib = QPushButton("Библиотека")
         self.seg_sc = QPushButton("SoundCloud")
         for b in (self.seg_lib, self.seg_sc):
             b.setObjectName("SegBtn")
             b.setCheckable(True)
-            b.setFixedHeight(36)
+            b.setFixedHeight(40)
+            b.setIconSize(QSize(16, 16))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
         self.seg_lib.setChecked(True)
         self.seg_lib.setToolTip("Локальные треки с диска")
+        self.seg_lib.setAccessibleName("Библиотека — локальные треки")
         self.seg_sc.setToolTip("Поиск треков в SoundCloud (без VPN)")
+        self.seg_sc.setAccessibleName("SoundCloud — поиск треков")
         seg_row.addWidget(self.seg_lib, 1)
         seg_row.addWidget(self.seg_sc, 1)
-        vbox.addLayout(seg_row)
+        vbox.addWidget(seg_wrap)
+        self._seg_wrap = seg_wrap
+        self.sync_seg_icons()
 
         # --- Поиск по трекам (над списком) ---
         self.search_edit = QLineEdit()
@@ -530,10 +624,30 @@ class SidePanel(QFrame):
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setObjectName("SearchEdit")
         self.search_edit.setToolTip("Фильтровать список по названию или автору")
+        self.search_edit.setAccessibleName("Поиск по трекам")
         vbox.addWidget(self.search_edit)
+
+        # Линейный индикатор загрузки SoundCloud (indeterminate).
+        self.sc_progress = QProgressBar()
+        self.sc_progress.setObjectName("ScProgress")
+        self.sc_progress.setRange(0, 0)
+        self.sc_progress.setTextVisible(False)
+        self.sc_progress.setFixedHeight(4)
+        self.sc_progress.setAccessibleName("Поиск в SoundCloud выполняется")
+        self.sc_progress.hide()
+        vbox.addWidget(self.sc_progress)
+
+        # Кнопка восстановления после ошибки поиска.
+        self.retry_btn = QPushButton("Повторить поиск")
+        self.retry_btn.setObjectName("TextButton")
+        self.retry_btn.setToolTip("Отправить запрос в SoundCloud ещё раз")
+        self.retry_btn.setAccessibleName("Повторить поиск в SoundCloud")
+        self.retry_btn.hide()
+        vbox.addWidget(self.retry_btn)
 
         self.listw = QListWidget()
         self.listw.setObjectName("TrackList")
+        self.listw.setAccessibleName("Список треков")
         # Без явного iconSize Qt уменьшает обложки до стилевых ~32px,
         # поэтому они были еле видны даже при крупном pixmap'е.
         self.listw.setIconSize(QSize(cover_size, cover_size))
@@ -551,14 +665,24 @@ class SidePanel(QFrame):
         self.add_btn.setIcon(icon_plus(COLORS["on_primary"], 18))
         self.add_btn.setIconSize(QSize(18, 18))
         self.add_btn.setToolTip("Добавить трек из файла")
+        self.add_btn.setAccessibleName("Добавить трек из файла")
+        self.add_btn.setMinimumHeight(48)
         vbox.addWidget(self.add_btn)
 
         self.settings_btn = QPushButton("  Настройки")
         self.settings_btn.setObjectName("TonalButton")
-        self.settings_btn.setIcon(icon_gear(COLORS["text"], 20))
+        self.settings_btn.setIcon(icon_gear(COLORS["on_secondary_container"], 20))
         self.settings_btn.setIconSize(QSize(20, 20))
         self.settings_btn.setToolTip("Открыть настройки")
+        self.settings_btn.setAccessibleName("Открыть настройки")
+        self.settings_btn.setMinimumHeight(48)
         vbox.addWidget(self.settings_btn)
+
+    def sync_seg_icons(self):
+        """Галочка у выбранного сегмента: состояние не только цветом."""
+        check = QIcon(check_png(COLORS["on_secondary_container"]))
+        for b in (self.seg_lib, self.seg_sc):
+            b.setIcon(check if b.isChecked() else QIcon())
 
 
 class SmtcBridge(QObject):
@@ -577,6 +701,7 @@ class MainWindow(QMainWindow):
         self.resize(1180, 860)
         self.setMinimumSize(900, 760)
         self.setWindowIcon(QIcon(pixel_icon(64)))
+        self._side_animating = False
 
         self.settings = store or SettingsStore()
         self.library = Library()
@@ -613,7 +738,7 @@ class MainWindow(QMainWindow):
         self._sc_save = 0          # токен загрузки «сохранить в библиотеку»
         self._sc_save_track = None
         self.side_visible = True
-        self.side_width = 340
+        self.side_width = 360
         self._drawer = None
         self._resume_after_seek = False
 
@@ -637,31 +762,50 @@ class MainWindow(QMainWindow):
         self._sc_timer.setInterval(700)
         self._sc_timer.timeout.connect(self._do_sc_search)
 
-        # --- Центральный виджет ---
+        # --- Центральный виджет: top app bar во всю ширину + тело ---
         central = QWidget()
+        central.setObjectName("Root")
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(16, 16, 16, 16)
-        outer.setSpacing(14)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
         self.top_bar = TopBar()
         outer.addWidget(self.top_bar)
 
+        body_host = QWidget()
+        body_host.setObjectName("BodyHost")
+        body_outer = QVBoxLayout(body_host)
+        body_outer.setContentsMargins(SPACE["lg"], SPACE["lg"],
+                                      SPACE["lg"], SPACE["lg"])
+        body_outer.setSpacing(0)
+
         body = QHBoxLayout()
-        body.setSpacing(14)
+        body.setSpacing(SPACE["md"])
 
         self.player_panel = PlayerPanel()
         self.side_panel = SidePanel(cover_size=self.cover_size)
         self.side_panel.setFixedWidth(self.side_width)
 
-        # Центральная колонка фиксированной компактной ширины, по центру
-        # свободной области; список треков остаётся справа.
-        body.addStretch(1)
-        body.addWidget(self.player_panel, 0)
-        body.addStretch(1)
+        # Растягиваемая сцена плеера (surfaceContainerLow) занимает всю
+        # левую область; контент остаётся в ограниченной колонке по центру.
+        self.player_stage = QFrame()
+        self.player_stage.setObjectName("PlayerStage")
+        stage_layout = QHBoxLayout(self.player_stage)
+        stage_layout.setContentsMargins(SPACE["xl"], 20, SPACE["xl"], 20)
+        stage_layout.setSpacing(0)
+        stage_layout.addStretch(1)
+        stage_layout.addWidget(self.player_panel, 0)
+        stage_layout.addStretch(1)
+
+        body.addWidget(self.player_stage, 1)
         body.addWidget(self.side_panel, 0)
-        outer.addLayout(body, 1)
+        body_outer.addLayout(body)
+        outer.addWidget(body_host, 1)
+        self._body_layout = body
 
         self.setCentralWidget(central)
+        self._update_adaptive_layout()
+        self._update_side_tooltip()
 
         # Акцентный стиль кнопок — сразу из настроек (без перезапуска).
         self.player_panel.set_accent_buttons(self.accent_buttons)
@@ -707,6 +851,7 @@ class MainWindow(QMainWindow):
         sp.search_edit.textChanged.connect(self._on_search)
         sp.seg_lib.clicked.connect(lambda: self._set_sc_mode(False))
         sp.seg_sc.clicked.connect(lambda: self._set_sc_mode(True))
+        sp.retry_btn.clicked.connect(self._do_sc_search)
 
         # Горячие клавиши: обработчик подключаем ЯВНО (конструктор QShortcut
         # с callout в этой версии PySide6 его не подключает — из-за этого
@@ -782,26 +927,77 @@ class MainWindow(QMainWindow):
 
         self._refresh_list()
 
+    # ================= Адаптивная компоновка =================
+    @staticmethod
+    def _side_width_for(width):
+        """Ширина боковой панели в пределах 300–380 px по окну."""
+        return max(300, min(380, int(width * 0.30)))
+
+    def _update_side_tooltip(self):
+        text = ("Показать список треков" if not self.side_visible
+                else "Скрыть список треков")
+        self.top_bar.menu_btn.setToolTip(text)
+        self.top_bar.menu_btn.setAccessibleName(text)
+
+    def _update_player_column_width(self):
+        """Колонка плеера адаптируется к ширине сцены, но не растягивается."""
+        side_w = self._side_width_for(self.width()) if self.side_visible else 0
+        stage_w = max(320, self.width() - 2 * SPACE["lg"]
+                      - SPACE["md"] - side_w)
+        col_w = stage_w - 2 * SPACE["xl"]
+        self.player_panel.set_column_width(col_w)
+
+    def _update_adaptive_layout(self):
+        if self._side_animating:
+            return
+        self.side_width = self._side_width_for(self.width())
+        if self.side_visible:
+            self.side_panel.show()
+            self.side_panel.setFixedWidth(self.side_width)
+        else:
+            self.side_panel.hide()
+            self.side_panel.setFixedWidth(0)
+        self._update_player_column_width()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_adaptive_layout()
+
     # ================= Боковое меню =================
     def _toggle_side(self):
         self.side_visible = not self.side_visible
-        anim = QPropertyAnimation(self.side_panel, b"maximumWidth", self)
-        anim.setDuration(280)
-        anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._update_side_tooltip()
+        target = self._side_width_for(self.width()) if self.side_visible else 0
         if self.side_visible:
+            self.side_width = target
+
+        # Уважаем настройку уменьшения движения: без анимации.
+        if not motion_enabled():
+            self.side_panel.setVisible(self.side_visible)
+            self.side_panel.setFixedWidth(target)
+            self._update_player_column_width()
+            return
+
+        if self.side_visible:
+            self.side_panel.show()
             self.side_panel.setMinimumWidth(0)
-            anim.setStartValue(0)
-            anim.setEndValue(self.side_width)
-            anim.finished.connect(lambda: self.side_panel.setMinimumWidth(self.side_width))
+            self.side_panel.setMaximumWidth(0)
         else:
             self.side_panel.setMinimumWidth(0)
-            anim.setStartValue(self.side_width)
-            anim.setEndValue(0)
-        self.top_bar.menu_btn.setToolTip(
-            "Показать список треков" if not self.side_visible else "Скрыть список треков"
-        )
+
+        anim = QPropertyAnimation(self.side_panel, b"maximumWidth", self)
+        anim.setDuration(220)
+        anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        anim.setStartValue(0 if self.side_visible else self.side_panel.width())
+        anim.setEndValue(target)
+        anim.finished.connect(self._on_side_anim_finished)
         self._side_anim = anim
+        self._side_animating = True
         anim.start()
+
+    def _on_side_anim_finished(self):
+        self._side_animating = False
+        self._update_adaptive_layout()
 
     # ================= Список =================
     def _on_search(self, text):
@@ -841,8 +1037,15 @@ class MainWindow(QMainWindow):
         self._sc_mode = on
         sp.head_lbl.setText("SoundCloud" if on else "Все треки")
         sp.add_btn.setVisible(not on)
+        sp.sync_seg_icons()
+        if not on:
+            sp.sc_progress.hide()
+            sp.retry_btn.hide()
         sp.search_edit.setPlaceholderText(
             "Поиск в SoundCloud…" if on else "Поиск по трекам…"
+        )
+        sp.search_edit.setAccessibleName(
+            "Поиск в SoundCloud" if on else "Поиск по трекам"
         )
         # Возвращаем запрос, набранный именно в этом режиме. Сигналы
         # блокируем: поле обновляем программно, повторный поиск не нужен.
@@ -906,34 +1109,42 @@ class MainWindow(QMainWindow):
 
     def _render_sc_list(self):
         """Заполняет список результатами SoundCloud (или подсказкой)."""
-        lw = self.side_panel.listw
+        sp = self.side_panel
+        lw = sp.listw
         lw.clear()
+        sp.sc_progress.setVisible(self._sc_loading)
+        sp.retry_btn.setVisible(bool(self._sc_error))
 
-        def hint(text):
-            vp = max(self.side_width - 40,
-                     self.side_panel.listw.viewport().width() - 40)
-            f = QFont()
-            f.setPointSize(TRACK_ITEM_FONT_PT)
-            short = QFontMetrics(f).elidedText(text, Qt.ElideRight, vp)
-            it = QListWidgetItem("  " + short)
-            it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
-            lw.addItem(it)
+        def hint(text, error=False):
+            width = max(180, lw.viewport().width() or (self.side_width - 32))
+            _add_list_hint(lw, text, width, error=error)
+
+        has_source = not self.player.source().isEmpty()
 
         if self._sc_loading:
             hint("Ищем в SoundCloud…")
-            self.side_panel.count_lbl.setText("…")
+            sp.count_lbl.setText("…")
+            self.player_panel.set_transport_enabled(
+                bool(self._sc_results) or has_source)
             return
         if self._sc_error:
-            hint(f"Не удалось найти: {self._sc_error}")
-            self.side_panel.count_lbl.setText("—")
+            hint(f"Ошибка поиска: {self._sc_error}", error=True)
+            sp.count_lbl.setText("—")
+            self.player_panel.set_transport_enabled(
+                bool(self._sc_results) or has_source)
+            self.player_panel.set_play_enabled(has_source)
             return
         if not self._filter:
             hint("Введите запрос — найдём треки на SoundCloud")
-            self.side_panel.count_lbl.setText("0")
+            sp.count_lbl.setText("0")
+            self.player_panel.set_transport_enabled(has_source)
+            self.player_panel.set_play_enabled(has_source)
             return
         if not self._sc_results:
-            hint("Ничего не найдено")
-            self.side_panel.count_lbl.setText("0")
+            hint("Ничего не найдено. Попробуйте изменить запрос.")
+            sp.count_lbl.setText("0")
+            self.player_panel.set_transport_enabled(has_source)
+            self.player_panel.set_play_enabled(has_source)
             return
         for t in self._sc_results:
             dur = fmt_time(t.get("duration") or 0)
@@ -948,7 +1159,9 @@ class MainWindow(QMainWindow):
             f.setPointSize(TRACK_ITEM_FONT_PT)
             it.setFont(f)
             lw.addItem(it)
-        self.side_panel.count_lbl.setText(str(len(self._sc_results)))
+        sp.count_lbl.setText(str(len(self._sc_results)))
+        self.player_panel.set_transport_enabled(True)
+        self.player_panel.set_play_enabled(has_source)
         if self._sc_active and self._sc_current:
             for i, t in enumerate(self._sc_results):
                 if t.get("id") == self._sc_current.get("id"):
@@ -996,11 +1209,13 @@ class MainWindow(QMainWindow):
             return
         self.player_panel.artist_lbl.setText("Загрузка с SoundCloud… 0%")
         self.player_panel.progress.set_loading(True)   # волна движется
+        self.player_panel.set_play_enabled(False)      # ждём скачивания
         self.sc.download(track, token)
 
     def _start_sc_source(self, path):
         self.player.setSource(QUrl.fromLocalFile(path))
         self.player.play()
+        self.player_panel.set_play_enabled(True)
         self.player_panel.progress.set_loading(False)  # волна в обычное состояние
         # загрузка закончилась — показываем артиста вместо процентов
         if self._sc_active and self._sc_current:
@@ -1031,6 +1246,7 @@ class MainWindow(QMainWindow):
     def _on_sc_failed(self, reason, token):
         if token == self._sc_dl and self._sc_active:
             self.player_panel.progress.set_loading(False)
+            self.player_panel.set_play_enabled(False)
             # источник уже сброшен: Space молчит до выбора другого трека
             self.player_panel.artist_lbl.setText(f"Не удалось загрузить: {reason}")
         elif token == self._sc_save:
@@ -1126,7 +1342,9 @@ class MainWindow(QMainWindow):
         return -1
 
     def _refresh_list(self, keep_current=True):
-        self.side_panel.listw.clear()
+        sp = self.side_panel
+        lw = sp.listw
+        lw.clear()
         self._visible = []
         q = self._filter
         for i, t in enumerate(self.library.tracks):
@@ -1144,14 +1362,25 @@ class MainWindow(QMainWindow):
             f = it.font()
             f.setPointSize(TRACK_ITEM_FONT_PT)
             it.setFont(f)
-            self.side_panel.listw.addItem(it)
+            lw.addItem(it)
         total = len(self.library.tracks)
         shown = len(self._visible)
-        self.side_panel.count_lbl.setText(
-            f"{shown}/{total}" if q else str(total)
-        )
+        if not total:
+            hint_text = ("Библиотека пуста. Нажмите «Добавить трек», "
+                         "чтобы добавить музыку.")
+        elif not shown:
+            hint_text = "Ничего не найдено. Измените поисковый запрос."
+        else:
+            hint_text = ""
+        if hint_text:
+            width = max(180, lw.viewport().width() or (self.side_width - 32))
+            _add_list_hint(lw, hint_text, width)
+        sp.count_lbl.setText(f"{shown}/{total}" if q else str(total))
         if keep_current and self.current in self._visible:
-            self.side_panel.listw.setCurrentRow(self._visible.index(self.current))
+            lw.setCurrentRow(self._visible.index(self.current))
+        has_source = not self.player.source().isEmpty()
+        self.player_panel.set_transport_enabled(total > 0)
+        self.player_panel.set_play_enabled(total > 0 or has_source)
 
     # ================= Контекстное меню =================
     def _context_menu(self, pos):
@@ -1184,7 +1413,7 @@ class MainWindow(QMainWindow):
         act_edit = menu.addAction("Изменить…")
         menu.addSeparator()
         act_del = menu.addAction("Удалить")
-        act_del.setIcon(icon_trash(COLORS["danger"], 18))
+        act_del.setIcon(icon_trash(COLORS["error"], 18))
         chosen = menu.exec(self.side_panel.listw.mapToGlobal(pos))
         if chosen == act_play:
             self._play_index(row)
@@ -1749,7 +1978,9 @@ class MainWindow(QMainWindow):
         self.player_panel.recolor(playing)
         # кнопки боковой панели
         self.side_panel.add_btn.setIcon(icon_plus(COLORS["on_primary"], 18))
-        self.side_panel.settings_btn.setIcon(icon_gear(COLORS["text"], 20))
+        self.side_panel.settings_btn.setIcon(
+            icon_gear(COLORS["on_secondary_container"], 20))
+        self.side_panel.sync_seg_icons()
         self.side_panel.listw.update()
 
     def closeEvent(self, event):

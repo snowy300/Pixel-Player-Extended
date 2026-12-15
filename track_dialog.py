@@ -18,7 +18,8 @@ class CoverButton(QPushButton):
         self.setFixedSize(120, 120)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setObjectName("TonalButton")
-        # pill-shaped по теме
+        self.setAccessibleName("Обложка трека — выбрать изображение")
+        self.setToolTip("Выбрать изображение обложки")
 
     def set_cover(self, path):
         if path and os.path.exists(path):
@@ -64,11 +65,13 @@ class TrackDialog(QDialog):
         root.addWidget(self._field_label("Название"))
         self.title_edit = QLineEdit(title)
         self.title_edit.setPlaceholderText("Название трека")
+        self.title_edit.setAccessibleName("Название трека")
         root.addWidget(self.title_edit)
 
         root.addWidget(self._field_label("Автор (необязательно)"))
         self.artist_edit = QLineEdit(artist)
         self.artist_edit.setPlaceholderText("Исполнитель")
+        self.artist_edit.setAccessibleName("Автор (необязательно)")
         root.addWidget(self.artist_edit)
 
         # Кнопки
