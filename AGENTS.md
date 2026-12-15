@@ -33,30 +33,33 @@
   Expressive: сине-графитовая палитра с `tertiary`, выразительные
   контейнеры, tonal-поиск/сегменты/список без коробок, типороли строк
   треков, outlined-кнопки вторичных действий, состояния focus/hover/
-  pressed/disabled + версия `1.4.0` (`version.py`).
+  pressed/disabled + версия `1.4.0` (`version.py`); затем точечная
+  чистка композиции: прозрачная сцена без крупной пустой плашки,
+  спокойные нижние действия правой колонки, focus ring только при
+  клавиатурной навигации, версия `1.5.0` (`version.py`).
   История форка расходится с upstream:
   при синхронизации не делать слепой merge — будет конфликт в
   `main.py`/`tests/test_search_modes.py` из-за двух версий фикса;
   брать `upstream/main` за основу и переносить фичи форка.
 - Установлено: `~/.local/bin/pixelplayer` (PyInstaller onefile,
-  107 483 792 байт, версия 1.4.0, собран 2026-12-15 18:53, Rust-ядро
-  внутри; md5 `21640f7968086e6e73887a5a005a0f95`),
+  107 486 768 байт, версия 1.5.0, собран 2026-12-15 19:20, Rust-ядро
+  внутри; md5 `b596a68597a6b95d5c143b3399b75cc3`),
   `~/.local/share/applications/pixelplayer.desktop` (Exec с абсолютным
   путём), иконка в
   `~/.local/share/icons/hicolor/256x256/apps/pixelplayer.png`.
-  Кэш `~/.cache/wofi-drun` содержит одну запись
-  `~/.local/share/applications/pixelplayer.desktop`.
+  Кэш `~/.cache/wofi-drun` очищен при установке и пересоберётся wofi
+  при следующем открытии.
 - Библиотека пользователя: `~/.music_player/` — **4 трека**, md5
   `library.json` = `b8b8ece9ccd92d072597d63bccdde5da`. Не терять.
-  Бэкапы: `~/.music_player/backup-*/`.
+  Последний бэкап: `~/.music_player/backup-20261215-191930/`.
 - `/tmp` периодически очищается: работать только в
   `~/Projects/Desktop-Pixel-Player`, не в `/tmp`.
 - Виртуальное окружение `.venv` создано 2026-12-14, `pixel_core`
   собран (`maturin develop --release`), тесты проверены:
-  Python 44/44 (MPRIS, Rust core, фасад, режимы поиска, визуальные
+  Python 47/47 (MPRIS, Rust core, фасад, режимы поиска, визуальные
   M3-тесты: токены/контраст, адаптивная сцена, состояния, доступность,
-  волна, настройки, версия/ярлык), Rust 4/4. Версия проекта —
-  `version.py` (`1.4.0`).
+  волна, настройки, фокус с клавиатуры, версия/ярлык), Rust 4/4.
+  Версия проекта — `version.py` (`1.5.0`).
 
 ## Карта файлов
 
@@ -107,8 +110,8 @@ PIXEL_CORE_REQUIRE=1 QT_QPA_PLATFORM=offscreen \
 cd rust && PATH="$HOME/.cargo/bin:$PATH" cargo test --release
 ```
 
-Ожидается: Python **44/44 OK** (5 MPRIS + 8 Rust core + 2 facade +
-3 search + 26 UI visual/config; у MPRIS-тестов в логе бывает безобидный
+Ожидается: Python **47/47 OK** (5 MPRIS + 8 Rust core + 2 facade +
+3 search + 29 UI visual/config; у MPRIS-тестов в логе бывает безобидный
 `OSError: Bad file descriptor`), Rust **4/4 OK**. С `PIXEL_CORE_REQUIRE=1`
 отсутствие `pixel_core` — ошибка, а не skip.
 
@@ -220,20 +223,35 @@ md5sum "$HOME/.music_player/library.json"
   автоматически, если расширение установлено в том же venv; проверять
   `strace` или `pyi-archive_viewer`. На Linux имя бинарника —
   `pixelplayer` (lowercase), чтобы совпадало с `.desktop`/WM_CLASS.
-- **M3-раскладка**: растягивается подложка `#PlayerStage`
-  (`surface_container_low`) на всю левую область, а контент остаётся в
-  ограниченной колонке `PlayerPanel` (`PLAYER_WIDTH = 460`, диапазон
-  380–480), центрированной растяжками; боковая `#SidePanel`
+- **M3-раскладка**: `#PlayerStage` растягивается на всю левую область,
+  но прозрачна (чистый фон `surface`, без крупной пустой плашки); контент
+  остаётся в ограниченной колонке `PlayerPanel` (`PLAYER_WIDTH = 460`,
+  диапазон 380–480), центрированной растяжками; боковая `#SidePanel`
   (`surface_container_low`) адаптивно 300–380 px. Обложка/метаданные
-  лежат прямо на сцене, волна и управление — в одном тональном
+  лежат прямо на сцене, волна, транспорт и громкость — в одном тональном
   `#DockSurface` (`surface_container`) с `#Divider`; старые
   `#MediaSurface`/`#ProgressSurface`/`#ControlSurface` прозрачны.
-  Вторичные действия — `#OutlinedButton` (настройки, сброс волны,
-  палитра), а не тяжёлые tonal-плиты. Строки списка — `TrackRow`
-  (раздельные типороли названия/автора), а `TrackRowDelegate` скрывает
-  дублирующий текст `QListWidgetItem`, сохраняя его для доступности и
-  fallback-тестов. Не растягивать `PlayerPanel` на всю сцену — волна
-  станет во весь экран. Минимальный размер окна 900×760.
+  В боковой панели нижние действия спокойные: «+ Добавить трек» —
+  `#TonalButton`, «Настройки» — `#TextButton`; яркая `#PrimaryButton`
+  в колонке не используется, чтобы не перетягивать внимание. В шторке
+  настроек вторичные действия (`Сбросить волну`, `Палитра…`) —
+  `#OutlinedButton`, подтверждение — `#PrimaryButton`. Строки списка —
+  `TrackRow` (раздельные типороли названия/автора), а
+  `TrackRowDelegate` скрывает дублирующий текст `QListWidgetItem`,
+  сохраняя его для доступности и fallback-тестов. Не растягивать
+  `PlayerPanel` на всю сцену — волна станет во весь экран. Минимальный
+  размер окна 900×760.
+- **Focus ring только с клавиатуры**: QSS-правила используют
+  `[keyboardFocus="true"]:focus` (голый `:focus` запрещён тестом).
+  `theme.install_keyboard_focus(app)` вешает `KeyboardFocusFilter`:
+  `MouseButtonPress` сбрасывает свойство у активного виджета, `FocusIn`
+  с `Tab/Backtab/ShortcutFocusReason` и клавиши навигации
+  (стрелки/Home/End/PageUp/PageDown) выставляют его текущему фокусу;
+  начальный фокус окна и клик мышью рамку не показывают. Кастомные
+  отрисовщики (`WaveProgress`, `SwitchCheckBox`, `SwatchButton`,
+  `custom_btn`) проверяют `theme.has_keyboard_focus(widget)`, а не
+  `hasFocus()`. Фильтр ставится в `apply_theme(app)`, поэтому в тестах
+  фокуса вызывать `install_keyboard_focus` или `apply_theme`.
 - **M3-токены**: сырые hex-цвета допустимы только в `theme.py`
   (`COLORS`/`BRAND`), в виджетах — семантические роли, `SHAPE`, `SPACE`,
   `TYPE`, `rgba`/`lighten`/`darken`; это проверяет тест

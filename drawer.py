@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 
 from theme import (
     ACCENTS, COLORS, SHAPE, SPACE, set_accent, refresh_app, on_color_for,
-    rgba, motion_enabled, darken, lighten,
+    rgba, motion_enabled, darken, lighten, has_keyboard_focus,
 )
 from utils import icon_menu
 from wave_config import (
@@ -130,8 +130,8 @@ class SwitchCheckBox(QCheckBox):
         p.setBrush(thumb_color)
         p.drawEllipse(QPointF(cx, h / 2.0), d / 2.0, d / 2.0)
 
-        # Видимое кольцо фокуса вокруг всей строки.
-        if self.hasFocus():
+        # Видимое кольцо фокуса вокруг всей строки (только с клавиатуры).
+        if has_keyboard_focus(self):
             p.setPen(QPen(QColor(COLORS["primary"]), 2))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2),
@@ -202,7 +202,7 @@ class SwatchButton(QPushButton):
             path.lineTo(cx + 6.5, cy - 4.5)
             p.drawPath(path)
 
-        if self.hasFocus():
+        if has_keyboard_focus(self):
             p.setPen(QPen(QColor(COLORS["primary"]), 2))
             p.setBrush(Qt.NoBrush)
             r_focus = outer / 2.0 - 1.0
@@ -501,7 +501,7 @@ class SettingsDrawer(QDialog):
         if self._accent_hex:
             bg = self._accent_hex
             fg = on_color_for(self._accent_hex)
-            edge = (COLORS["primary"] if self.custom_btn.hasFocus()
+            edge = (COLORS["primary"] if has_keyboard_focus(self.custom_btn)
                     else COLORS["on_surface"])
             self.custom_btn.setText("\u2713  Палитра…")
             self.custom_btn.setStyleSheet(
@@ -620,7 +620,8 @@ class SettingsDrawer(QDialog):
             self.close_drawer()
             return True
         if obj is self.custom_btn and t in (QEvent.Type.FocusIn,
-                                            QEvent.Type.FocusOut):
+                                            QEvent.Type.FocusOut,
+                                            QEvent.Type.DynamicPropertyChange):
             self._mark_swatches()
         if obj is self._parent and t in (QEvent.Type.Move, QEvent.Type.Resize,
                                          QEvent.Type.Show) and self.isVisible():

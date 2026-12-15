@@ -8,9 +8,9 @@
 import os
 import tempfile
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QObject, QEvent
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QProxyStyle, QStyle
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle, QWidget
 
 # ---------------------------------------------------------------------------
 # Цветовые роли M3 (тёмная схема, нейтральный сине-серый + акцент primary)
@@ -233,6 +233,119 @@ def motion_enabled():
 # вычисляем производные для цвета по умолчанию
 set_accent(COLORS["primary"], COLORS["on_primary"])
 
+# ---------------------------------------------------------------------------
+# Фокусная обводка только при навигации с клавиатуры
+# ---------------------------------------------------------------------------
+# Qt QSS не различает :focus после клика мышью и после Tab. Поэтому
+# подсвечиваем фокус через динамическое свойство keyboardFocus: его
+# выставляет только клавиатурная навигация, а клик мышью сбрасывает.
+FOCUS_PROPERTY = "keyboardFocus"
+
+# Причины FocusIn, которые считаются клавиатурной навигацией.
+_KEYBOARD_FOCUS_REASONS = {
+    Qt.FocusReason.TabFocusReason,
+    Qt.FocusReason.BacktabFocusReason,
+    Qt.FocusReason.ShortcutFocusReason,
+}
+
+# Стрелки и переходы внутри списка/слайдера/волны тоже клавиатурная
+# навигация: после неё фокусная рамка уместна.
+_NAV_KEYS = {
+    Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+    Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
+}
+
+
+def has_keyboard_focus(widget):
+    """Фокус получен с клавиатуры (а не кликом мыши)."""
+    return bool(widget is not None and widget.hasFocus()
+                and widget.property(FOCUS_PROPERTY) is True)
+
+
+def set_keyboard_focus(widget, enabled):
+    """Выставить/снять клавиатурный фокус и переполировать QSS."""
+    # Фильтр приложения видит события и не-виджетов (QWindow, стиль).
+    if not isinstance(widget, QWidget):
+        return
+    enabled = bool(enabled)
+    if widget.property(FOCUS_PROPERTY) == enabled:
+        return
+    widget.setProperty(FOCUS_PROPERTY, enabled)
+    style = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+    widget.update()
+
+
+class KeyboardFocusFilter(QObject):
+    """Отслеживает причину фокуса на уровне приложения.
+
+    Клик мышью гасит рамку у всех виджетов, FocusIn по Tab/Backtab или
+    нажатие клавиш навигации — включает её только у текущего фокуса.
+    Начальный фокус окна (ActiveWindowFocusReason) рамку не показывает.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._active = None
+
+    def _clear_active(self):
+        if self._active is not None:
+            try:
+                set_keyboard_focus(self._active, False)
+            except RuntimeError:
+                pass   # виджет уже удалён
+            self._active = None
+
+    def _mark(self, widget):
+        if not isinstance(widget, QWidget) or not widget.hasFocus():
+            return
+        if self._active is not None and self._active is not widget:
+            try:
+                set_keyboard_focus(self._active, False)
+            except RuntimeError:
+                pass
+        self._active = widget
+        set_keyboard_focus(widget, True)
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if t == QEvent.Type.MouseButtonPress:
+            # Клик мышью — рамка не нужна, даже если фокус остался.
+            self._clear_active()
+        elif t == QEvent.Type.FocusIn:
+            if event.reason() in _KEYBOARD_FOCUS_REASONS:
+                self._mark(obj)
+            else:
+                if self._active is obj:
+                    self._active = None
+                set_keyboard_focus(obj, False)
+        elif t == QEvent.Type.FocusOut:
+            if self._active is obj:
+                self._active = None
+            set_keyboard_focus(obj, False)
+        elif t == QEvent.Type.KeyPress and event.key() in _NAV_KEYS:
+            app = QApplication.instance()
+            if app is not None:
+                self._mark(app.focusWidget())
+        elif t == QEvent.Type.Hide:
+            if self._active is obj:
+                self._clear_active()
+        return False
+
+
+def install_keyboard_focus(app):
+    """Установить фильтр клавиатурного фокуса (идемпотентно)."""
+    if app is None:
+        return None
+    flt = getattr(app, "_keyboard_focus_filter", None)
+    if flt is None:
+        flt = KeyboardFocusFilter(app)
+        app._keyboard_focus_filter = flt
+        app.installEventFilter(flt)
+    return flt
+
 
 class LongToolTipDelay(QProxyStyle):
     """Тултип появляется только после долгого наведения (не мигает)."""
@@ -323,22 +436,23 @@ QLabel {{ background: transparent; }}
     letter-spacing: 1px;
 }}
 
-/* ---------- Центральная сцена плеера: surfaceContainerLow ----------
-   Подложка растягивается на всю свободную область, а содержимое
-   остаётся в читаемой колонке по центру. */
+/* ---------- Центральная сцена плеера: чистый фон окна ----------
+   Сцена растягивается на всю свободную область, но не рисует вокруг
+   контента отдельную крупную плашку: обложка/метаданные и док
+   управления лежат прямо на surface. */
 #PlayerStage {{
-    background: {c['surface_container_low']};
+    background: transparent;
     border: none;
-    border-radius: {s['extra_large']}px;
+    border-radius: 0;
 }}
 #PlayerPanel {{ background: transparent; border: none; }}
-/* Секции плеера живут на общей подложке: без вложенных карточек. */
+/* Секции плеера живут на общей сцене: без вложенных карточек. */
 #MediaSurface, #ProgressSurface, #ControlSurface {{
     background: transparent;
     border: none;
     border-radius: 0;
 }}
-/* Единый тональный док для прогресса и управления. */
+/* Единый тональный док группирует прогресс, транспорт и громкость. */
 #DockSurface {{
     background: {c['surface_container']};
     border: none;
@@ -346,7 +460,7 @@ QLabel {{ background: transparent; }}
 }}
 #WaveProgress {{ background: transparent; }}
 
-/* ---------- Боковая панель: тот же спокойный слой, что и сцена ---------- */
+/* ---------- Боковая панель: спокойный слой со списком треков ---------- */
 #SidePanel {{
     background: {c['surface_container_low']};
     border: none;
@@ -367,7 +481,7 @@ QLabel {{ background: transparent; }}
 }}
 #TextButton:hover {{ background: {rgba(c['primary'], 0.10)}; }}
 #TextButton:pressed {{ background: {rgba(c['primary'], 0.18)}; }}
-#TextButton:focus {{ border: 2px solid {c['primary']}; }}
+#TextButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['primary']}; }}
 #TextButton:disabled {{ color: {c['disabled_text']}; background: transparent; }}
 
 /* Тонкий разделитель внутри секций. */
@@ -444,7 +558,7 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: {icon_hover}; }}
 QPushButton:pressed {{ background: {icon_pressed}; }}
-QPushButton:focus {{ border: 2px solid {c['primary']}; }}
+QPushButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['primary']}; }}
 QPushButton:disabled {{
     background: transparent;
     color: {c['disabled_text']};
@@ -460,7 +574,7 @@ QPushButton:disabled {{
 }}
 #PrimaryButton:hover {{ background: {primary_hover}; border-color: {primary_hover}; }}
 #PrimaryButton:pressed {{ background: {primary_pressed}; border-color: {primary_pressed}; }}
-#PrimaryButton:focus {{ border: 2px solid {c['on_primary']}; }}
+#PrimaryButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_primary']}; }}
 #PrimaryButton:disabled {{
     background: {c['disabled_container']};
     color: {c['disabled_text']};
@@ -476,7 +590,7 @@ QPushButton:disabled {{
 }}
 #TonalButton:hover {{ background: {tonal_hover}; border-color: {tonal_hover}; }}
 #TonalButton:pressed {{ background: {tonal_pressed}; border-color: {tonal_pressed}; }}
-#TonalButton:focus {{ border: 2px solid {c['on_secondary_container']}; }}
+#TonalButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_secondary_container']}; }}
 #TonalButton:disabled {{
     background: {c['disabled_container']};
     color: {c['disabled_text']};
@@ -496,7 +610,7 @@ QPushButton:disabled {{
     border-color: {c['primary']};
 }}
 #OutlinedButton:pressed {{ background: {c['surface_container_highest']}; }}
-#OutlinedButton:focus {{ border: 2px solid {c['primary']}; }}
+#OutlinedButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['primary']}; }}
 #OutlinedButton:disabled {{
     background: transparent;
     color: {c['disabled_text']};
@@ -512,7 +626,7 @@ QPushButton:disabled {{
 }}
 #DangerButton:hover {{ background: {err_hover}; border-color: {err_hover}; }}
 #DangerButton:pressed {{ background: {err_pressed}; border-color: {err_pressed}; }}
-#DangerButton:focus {{ border: 2px solid {c['on_error_container']}; }}
+#DangerButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_error_container']}; }}
 #DangerButton:disabled {{
     background: {c['disabled_container']};
     color: {c['disabled_text']};
@@ -528,7 +642,8 @@ QPushButton:disabled {{
 }}
 #IconButton:hover, #BareButton:hover {{ background: {icon_hover}; }}
 #IconButton:pressed, #BareButton:pressed {{ background: {icon_pressed}; }}
-#IconButton:focus, #BareButton:focus {{ border: 2px solid {c['primary']}; }}
+#IconButton[{FOCUS_PROPERTY}="true"]:focus,
+#BareButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['primary']}; }}
 #IconButton:disabled, #BareButton:disabled {{
     background: transparent;
     border-color: transparent;
@@ -543,7 +658,7 @@ QPushButton:disabled {{
 }}
 #TonalIconButton:hover {{ background: {tonal_hover}; }}
 #TonalIconButton:pressed {{ background: {tonal_pressed}; }}
-#TonalIconButton:focus {{ border: 2px solid {c['on_secondary_container']}; }}
+#TonalIconButton[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_secondary_container']}; }}
 #TonalIconButton:disabled {{
     background: {c['disabled_container']};
     border-color: transparent;
@@ -565,7 +680,7 @@ QPushButton:disabled {{
     background: {primary_container_pressed};
     border-color: {primary_pressed};
 }}
-#IconButtonActive:focus {{ border: 2px solid {c['on_primary_container']}; }}
+#IconButtonActive[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_primary_container']}; }}
 #IconButtonActive:disabled {{
     background: {c['disabled_container']};
     border-color: transparent;
@@ -580,7 +695,7 @@ QPushButton:disabled {{
 }}
 #AccentFab:hover {{ background: {primary_hover}; border-color: {primary_hover}; }}
 #AccentFab:pressed {{ background: {primary_pressed}; border-color: {primary_pressed}; }}
-#AccentFab:focus {{ border: 2px solid {c['on_primary']}; }}
+#AccentFab[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_primary']}; }}
 #AccentFab:disabled {{
     background: {c['disabled_container']};
     border-color: transparent;
@@ -595,7 +710,7 @@ QPushButton:disabled {{
 }}
 #FabPlay:hover {{ background: {tonal_hover}; }}
 #FabPlay:pressed {{ background: {tonal_pressed}; }}
-#FabPlay:focus {{ border: 2px solid {c['on_secondary_container']}; }}
+#FabPlay[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['on_secondary_container']}; }}
 #FabPlay:disabled {{
     background: {c['disabled_container']};
     border-color: transparent;
@@ -618,7 +733,7 @@ QPushButton:disabled {{
 }}
 #SegBtn:hover {{ background: {c['surface_container_high']}; color: {c['on_surface']}; }}
 #SegBtn:pressed {{ background: {c['surface_container_highest']}; }}
-#SegBtn:focus {{ border: 2px solid {c['primary']}; }}
+#SegBtn[{FOCUS_PROPERTY}="true"]:focus {{ border: 2px solid {c['primary']}; }}
 #SegBtn:checked {{
     background: {c['secondary_container']};
     color: {c['on_secondary_container']};
@@ -627,7 +742,9 @@ QPushButton:disabled {{
 }}
 #SegBtn:checked:hover {{ background: {tonal_hover}; }}
 #SegBtn:checked:pressed {{ background: {tonal_pressed}; }}
-#SegBtn:checked:focus {{ border: 2px solid {c['on_secondary_container']}; }}
+#SegBtn:checked[{FOCUS_PROPERTY}="true"]:focus {{
+    border: 2px solid {c['on_secondary_container']};
+}}
 #SegBtn:disabled,
 #SegBtn:checked:disabled {{ color: {c['disabled_text']}; }}
 
@@ -641,7 +758,7 @@ QCheckBox {{
     {_type('body_medium')}
 }}
 QCheckBox:hover {{ color: {c['on_surface']}; }}
-QCheckBox:focus {{ color: {c['primary']}; }}
+QCheckBox[{FOCUS_PROPERTY}="true"]:focus {{ color: {c['primary']}; }}
 QCheckBox::indicator {{
     width: 20px; height: 20px;
     border-radius: {s['extra_small']}px;
@@ -661,8 +778,14 @@ QCheckBox::indicator:disabled {{
 QCheckBox:disabled {{ color: {c['disabled_text']}; }}
 
 /* ---------- Sliders (громкость, обложки, волна) ---------- */
-QSlider {{ background: transparent; }}
-QSlider:focus {{ border: 2px solid {c['primary']}; border-radius: {s['small']}px; }}
+QSlider {{
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: {s['small']}px;
+}}
+QSlider[{FOCUS_PROPERTY}="true"]:focus {{
+    border: 2px solid {c['primary']};
+}}
 QSlider::groove:horizontal {{
     height: 4px;
     background: {c['surface_container_highest']};
@@ -690,7 +813,7 @@ QListWidget {{
     outline: none;
     padding: 2px;
 }}
-QListWidget:focus {{ border-color: {c['primary']}; }}
+QListWidget[{FOCUS_PROPERTY}="true"]:focus {{ border-color: {c['primary']}; }}
 QListWidget::item {{
     padding: 2px;
     border: none;
@@ -737,7 +860,7 @@ QLineEdit {{
     selection-color: {c['on_primary']};
 }}
 QLineEdit:hover {{ background: {c['surface_container_high']}; }}
-QLineEdit:focus {{
+QLineEdit[{FOCUS_PROPERTY}="true"]:focus {{
     background: {c['surface_container_high']};
     border: 2px solid {c['primary']};
 }}
@@ -857,10 +980,10 @@ QMessageBox QPushButton[text="ОК"]:pressed,
 QMessageBox QPushButton[text="Сохранить"]:pressed {{
     background: {primary_pressed};
 }}
-QMessageBox QPushButton[text="Да"]:focus,
-QMessageBox QPushButton[text="OK"]:focus,
-QMessageBox QPushButton[text="ОК"]:focus,
-QMessageBox QPushButton[text="Сохранить"]:focus {{
+QMessageBox QPushButton[text="Да"][{FOCUS_PROPERTY}="true"]:focus,
+QMessageBox QPushButton[text="OK"][{FOCUS_PROPERTY}="true"]:focus,
+QMessageBox QPushButton[text="ОК"][{FOCUS_PROPERTY}="true"]:focus,
+QMessageBox QPushButton[text="Сохранить"][{FOCUS_PROPERTY}="true"]:focus {{
     border: 2px solid {c['on_primary']};
 }}
 """
@@ -875,6 +998,7 @@ def apply_theme(app):
     app.setFont(font)
     app.setStyle(LongToolTipDelay())
     app.setStyleSheet(build_qss())
+    install_keyboard_focus(app)
 
 
 def refresh_app(app):

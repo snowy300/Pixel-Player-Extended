@@ -232,7 +232,7 @@ class CoverLabel(QLabel):
 class PlayerPanel(QFrame):
     """Центральный плеер: обложка, метаданные, волна, управление, громкость.
 
-    Сама панель прозрачна и живёт внутри растягиваемой сцены
+    Сама панель прозрачна и живёт прямо на чистом фоне сцены
     `PlayerStage`; колонка контента ограничена читаемой шириной.
     """
 
@@ -780,23 +780,31 @@ class SidePanel(QFrame):
         self.listw.setWordWrap(False)
         vbox.addWidget(self.listw, 1)
 
+        # Нижние действия — спокойная пара без конкурирующих рамок:
+        # тональное добавление трека и текстовая «Настройки».
+        footer = QVBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(SPACE["sm"])
+
         self.add_btn = QPushButton("  Добавить трек")
-        self.add_btn.setObjectName("PrimaryButton")
-        self.add_btn.setIcon(icon_plus(COLORS["on_primary"], 18))
+        self.add_btn.setObjectName("TonalButton")
+        self.add_btn.setIcon(
+            icon_plus(COLORS["on_secondary_container"], 18))
         self.add_btn.setIconSize(QSize(18, 18))
         self.add_btn.setToolTip("Добавить трек из файла")
         self.add_btn.setAccessibleName("Добавить трек из файла")
         self.add_btn.setMinimumHeight(48)
-        vbox.addWidget(self.add_btn)
+        footer.addWidget(self.add_btn)
 
         self.settings_btn = QPushButton("  Настройки")
-        self.settings_btn.setObjectName("OutlinedButton")
-        self.settings_btn.setIcon(icon_gear(COLORS["on_surface_variant"], 20))
+        self.settings_btn.setObjectName("TextButton")
+        self.settings_btn.setIcon(icon_gear(COLORS["primary"], 20))
         self.settings_btn.setIconSize(QSize(20, 20))
         self.settings_btn.setToolTip("Открыть настройки")
         self.settings_btn.setAccessibleName("Открыть настройки")
         self.settings_btn.setMinimumHeight(48)
-        vbox.addWidget(self.settings_btn)
+        footer.addWidget(self.settings_btn)
+        vbox.addLayout(footer)
 
     def sync_seg_icons(self):
         """Галочка у выбранного сегмента: состояние не только цветом."""
@@ -907,8 +915,8 @@ class MainWindow(QMainWindow):
         self.side_panel = SidePanel(cover_size=self.cover_size)
         self.side_panel.setFixedWidth(self.side_width)
 
-        # Растягиваемая сцена плеера (surfaceContainerLow) занимает всю
-        # левую область; контент остаётся в ограниченной колонке по центру.
+        # Растягиваемая сцена плеера занимает всю левую область и не
+        # рисует отдельную плашку: контент остаётся в колонке по центру.
         self.player_stage = QFrame()
         self.player_stage.setObjectName("PlayerStage")
         stage_layout = QHBoxLayout(self.player_stage)
@@ -2130,9 +2138,10 @@ class MainWindow(QMainWindow):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         self.player_panel.recolor(playing)
         # кнопки боковой панели
-        self.side_panel.add_btn.setIcon(icon_plus(COLORS["on_primary"], 18))
+        self.side_panel.add_btn.setIcon(
+            icon_plus(COLORS["on_secondary_container"], 18))
         self.side_panel.settings_btn.setIcon(
-            icon_gear(COLORS["on_surface_variant"], 20))
+            icon_gear(COLORS["primary"], 20))
         self.side_panel.sync_seg_icons()
         self.side_panel.listw.update()
 

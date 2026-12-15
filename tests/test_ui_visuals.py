@@ -297,7 +297,7 @@ class AccentButtonsTest(unittest.TestCase):
             self.assertLess(SHAPE["large"], 32)
 
     def test_player_panel_compact_and_md3_surfaces(self):
-        """Колонка читаемой ширины на растянутой сцене, без карточек-в-карточке."""
+        """Колонка читаемой ширины на чистой сцене, без карточек-в-карточке."""
         from theme import COLORS, build_qss
         pp = self.win.player_panel
         self.assertLessEqual(pp.maximumWidth(), 480)
@@ -315,8 +315,9 @@ class AccentButtonsTest(unittest.TestCase):
             start = qss.index(selector + " {")
             return qss[start:qss.index("}", start)]
 
-        # Подложка сцены растягивается, секции прозрачны, док — один слой.
-        self.assertIn(COLORS["surface_container_low"], rule("#PlayerStage"))
+        # Сцена прозрачна (чистый фон окна), секции прозрачны, док — один слой.
+        self.assertIn("background: transparent", rule("#PlayerStage"))
+        self.assertNotIn(COLORS["surface_container_low"], rule("#PlayerStage"))
         self.assertIn(COLORS["surface_container"], rule("#DockSurface"))
         self.assertIn(COLORS["surface_container_low"], rule("#SidePanel"))
         group = qss[qss.index(
@@ -325,6 +326,62 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertIn("background: transparent", group)
         self.assertIn("background: transparent", rule("#WaveProgress"))
         self.assertIn("border-radius: 0", rule("#TopBar"))
+
+    def test_side_panel_actions_are_quiet_and_balanced(self):
+        """Нижние действия справа не спорят с поиском и списком."""
+        sp = self.win.side_panel
+        self.assertEqual(sp.add_btn.objectName(), "TonalButton")
+        self.assertEqual(sp.settings_btn.objectName(), "TextButton")
+        # В боковой колонке нет яркой filled-кнопки и лишней обводки.
+        self.assertNotEqual(sp.add_btn.objectName(), "PrimaryButton")
+        self.assertNotEqual(sp.settings_btn.objectName(), "OutlinedButton")
+        self.assertGreaterEqual(sp.add_btn.minimumHeight(), 48)
+        self.assertGreaterEqual(sp.settings_btn.minimumHeight(), 48)
+
+    def test_focus_ring_only_after_keyboard_navigation(self):
+        """Клик мышью не оставляет focus ring; Tab/стрелки — включают."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from theme import (
+            install_keyboard_focus, has_keyboard_focus, FOCUS_PROPERTY,
+        )
+        install_keyboard_focus(self.app)
+        self.win.show()
+        self.app.processEvents()
+        pp = self.win.player_panel
+        sp = self.win.side_panel
+
+        # Клик мышью по кнопке: фокус есть, но обводка не показывается.
+        QTest.mouseClick(pp.shuffle_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertTrue(pp.shuffle_btn.hasFocus())
+        self.assertFalse(has_keyboard_focus(pp.shuffle_btn))
+
+        # Фокус по Tab/фокус-навигации: обводка включается.
+        pp.next_btn.setFocus(Qt.FocusReason.TabFocusReason)
+        self.app.processEvents()
+        self.assertTrue(has_keyboard_focus(pp.next_btn))
+        self.assertIs(pp.next_btn.property(FOCUS_PROPERTY), True)
+
+        # Клик по другому элементу гасит старую рамку и не включает новую.
+        QTest.mouseClick(pp.vol_btn, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertFalse(has_keyboard_focus(pp.next_btn))
+        self.assertFalse(has_keyboard_focus(pp.vol_btn))
+
+        # Клик в поиск без рамки; стрелка (клавиатурная навигация) — с рамкой.
+        QTest.mouseClick(sp.search_edit, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertTrue(sp.search_edit.hasFocus())
+        self.assertFalse(has_keyboard_focus(sp.search_edit))
+        QTest.keyClick(sp.search_edit, Qt.Key.Key_Right)
+        self.app.processEvents()
+        self.assertTrue(has_keyboard_focus(sp.search_edit))
+
+        # Переход по сегментам с клавиатуры тоже показывает фокус.
+        sp.seg_lib.setFocus(Qt.FocusReason.TabFocusReason)
+        self.app.processEvents()
+        self.assertTrue(has_keyboard_focus(sp.seg_lib))
 
     def test_adaptive_stage_stretches_and_centers_player(self):
         """Сцена занимает всю ширину тела, колонка центрирована и адаптивна."""
@@ -414,7 +471,7 @@ class AccentButtonsTest(unittest.TestCase):
         self.assertEqual(dr.wave_reset_btn.objectName(), "OutlinedButton")
         self.assertEqual(dr.custom_btn.objectName(), "OutlinedButton")
         self.assertEqual(self.win.side_panel.settings_btn.objectName(),
-                         "OutlinedButton")
+                         "TextButton")
         self.assertTrue(dr._panel.maximumWidth() <= 400)
 
     def test_empty_loading_and_error_states(self):
@@ -688,6 +745,18 @@ class M3TokensTest(unittest.TestCase):
             if re.search(r"#[0-9A-Fa-f]{6}", text):
                 bad.append(path.name)
         self.assertEqual(bad, [])
+
+    def test_focus_rules_require_keyboard_property(self):
+        """Все :focus-правила QSS требуют клавиатурный фокус, а не клик."""
+        import re
+        from theme import build_qss, FOCUS_PROPERTY
+        qss = build_qss()
+        bare = [
+            line.strip() for line in qss.splitlines()
+            if ":focus" in line and FOCUS_PROPERTY not in line
+        ]
+        self.assertEqual(bare, [])
+        self.assertIn(f'[{FOCUS_PROPERTY}="true"]:focus', qss)
 
 
 REPO = Path(__file__).resolve().parents[1]

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QTimer, Signal, QPointF, QRectF
 from PySide6.QtGui import QPainter, QPen, QColor, QPainterPath
 from PySide6.QtWidgets import QWidget
 
-from theme import COLORS
+from theme import COLORS, has_keyboard_focus
 from wave_config import WAVE_DEFAULTS, normalize_wave_settings, phase_step_for_speed
 
 
@@ -160,8 +160,8 @@ class WaveProgress(QWidget):
             p.end()
             return
 
-        # Видимое состояние фокуса для клавиатурной навигации.
-        if self.hasFocus():
+        # Видимое состояние фокуса только для клавиатурной навигации.
+        if has_keyboard_focus(self):
             pen_focus = QPen(QColor(COLORS["primary"]), 2)
             pen_focus.setCapStyle(Qt.RoundCap)
             p.setPen(pen_focus)
